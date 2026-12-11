@@ -182,7 +182,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
       if (donde == 'descargas') {
         carpeta = (await getDownloadsDirectory())?.path;
       } else if (donde == 'documentos') {
-        carpeta = (await getDocumentsDirectory()).path;
+        carpeta = (await getApplicationDocumentsDirectory()).path;
       } else {
         carpeta = await FilePicker.platform.getDirectoryPath(
           dialogTitle: 'Elegí la carpeta',

@@ -51,10 +51,18 @@ jobs:
         if: matrix.target == 'windows'
         shell: pwsh
         run: |
-          $gitUsr = "C:\Program Files\Git\usr\bin"
-          if (Test-Path "$gitUsr\unzip.exe") {
-            echo "$gitUsr" >> $env:GITHUB_PATH
+          # En runners Windows unzip.exe puede estar en usr\bin o en
+          # mingw64\bin según la versión de Git: se buscan los dos.
+          $candidatos = @(
+            "C:\Program Files\Git\usr\bin",
+            "C:\Program Files\Git\mingw64\bin"
+          )
+          $unzip = $candidatos | Where-Object { Test-Path "$_\unzip.exe" } | Select-Object -First 1
+          if (-not $unzip) {
+            throw "No se encontró unzip.exe en Git para Windows"
           }
+          echo "$unzip" >> $env:GITHUB_PATH
+          Write-Host "unzip: $unzip"
 
       - uses: subosito/flutter-action@v2
         with:

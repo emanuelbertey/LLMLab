@@ -1,5 +1,13 @@
 include: package:flutter_lints/flutter.yaml
 
+analyzer:
+  # Código de terceros / generado: no es de la app y no se analiza
+  # (cargokit de rust_builder trae un build_tool con deps propias).
+  exclude:
+    - rust_builder/**
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+
 linter:
   rules:
     prefer_single_quotes: true

@@ -16,7 +16,7 @@ class NotificadorAndroid implements Notificador {
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
     const linux = LinuxInitializationSettings(defaultActionName: 'Abrir');
     await _plugin.initialize(
-      const InitializationSettings(android: android, linux: linux),
+      settings: const InitializationSettings(android: android, linux: linux),
     );
     if (Platform.isAndroid) {
       await _plugin
@@ -40,6 +40,11 @@ class NotificadorAndroid implements Notificador {
       ),
       linux: LinuxNotificationDetails(),
     );
-    await _plugin.show(_id++, titulo, cuerpo, detalles);
+    await _plugin.show(
+      id: _id++,
+      title: titulo,
+      body: cuerpo,
+      notificationDetails: detalles,
+    );
   }
 }

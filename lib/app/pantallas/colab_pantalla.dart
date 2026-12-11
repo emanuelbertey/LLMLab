@@ -63,6 +63,7 @@ class ColabPantalla extends StatelessWidget {
         style: TextStyle(fontSize: 11),
       ),
       const SizedBox(height: 12),
+      for (final e in ejemplos)
         Card(
           child: ListTile(
             leading: Icon(

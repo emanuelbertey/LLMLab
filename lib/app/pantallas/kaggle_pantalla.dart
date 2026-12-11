@@ -440,7 +440,7 @@ class _KagglePantallaState extends State<KagglePantalla> {
         ),
         OutlinedButton.icon(
           onPressed: _ocupado ? null : _enviarEjemplo,
-          icon: const Icon(Icons.example_rounded),
+          icon: const Icon(Icons.send_rounded),
           label: const Text('Enviar ejemplo'),
         ),
         OutlinedButton.icon(
