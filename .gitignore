@@ -1,0 +1,25 @@
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+target/
+rust/target/
+Cargo.lock
+rust_builder/cargokit/build_tool/.dart_tool/
+rust_builder/cargokit/build_tool/pubspec.lock
+datos/
+*.db
+*.key
+# Binarios nativos compilados (los deja el workflow rust-lib).
+*.so
+*.dll
+*.a
+# Generados por flutter_rust_bridge_codegen (los regenera el workflow rust-lib).
+rust/src/frb_generated.rs
+lib/src/rust/
+# Binarios prebuilt que commitea el workflow rust-lib.
+rust_builder/windows/prebuilt/
+rust_builder/android/src/main/jniLibs/

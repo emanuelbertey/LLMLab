@@ -1,0 +1,11 @@
+{
+  "personajes": ["Mara", "el viejo Tobías", "Nina", "el farero", "Sito"],
+  "lugares": ["un pueblo junto al mar", "una estación abandonada", "el Mercado Viejo", "un bosque de niebla"],
+  "semillas": [
+    "Encontró una carta que no debía leer.",
+    "Perdió su sombra al cruzar el puente.",
+    "Un perro lo siguió durante tres días.",
+    "La lluvia no paró nunca.",
+    "Le devolvieron un objeto que nunca perdió."
+  ]
+}

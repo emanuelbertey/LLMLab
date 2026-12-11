@@ -1,0 +1,48 @@
+name: lmmlab
+description: "Laboratorio de datasets: descarga, traducción, validación y subida, con cliente Colab."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.6.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+
+  # Puente Rust.
+  rust_lib_lmmlab:
+    path: rust_builder
+  flutter_rust_bridge: 2.12.0
+
+  # Red / HTTP / WebSocket (cliente Colab y proveedores de traducción).
+  http: ^1.2.2
+  web_socket_channel: ^3.0.1
+  url_launcher: ^6.3.1
+
+  # Datos locales del cliente Colab.
+  path_provider: ^2.1.4
+  sqlite3: ^3.0.0
+
+  # Cifrado de credenciales (AES-GCM + PBKDF2).
+  cryptography: ^2.7.0
+
+  # Notificaciones Android/Linux y Windows.
+  flutter_local_notifications: ^22.3.0
+  local_notifier: ^0.1.6
+
+  # Selección de archivos del dataset.
+  file_picker: ^8.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/plantillas/
+    - assets/ejemplos/
+    - assets/prefabs/

@@ -1,0 +1,99 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lmmlab/dataset/filtro.dart';
+import 'package:lmmlab/dataset/generador.dart';
+import 'package:lmmlab/dataset/modelo.dart';
+import 'package:lmmlab/services/clave_sesion.dart';
+import 'package:lmmlab/translate/traductor_dataset.dart';
+import 'package:lmmlab/validate/idioma.dart';
+import 'package:lmmlab/validate/validador.dart';
+
+void main() {
+  test('normaliza Alpaca y Dolly al formato común', () {
+    final alpaca = FilaDataset.fromJson({
+      'instruction': 'Suma',
+      'input': '2+2',
+      'output': '4',
+    });
+    expect(alpaca.instruccion, 'Suma');
+    expect(alpaca.entrada, '2+2');
+    expect(alpaca.salida, '4');
+
+    final dolly = FilaDataset.fromJson({
+      'instruction': 'Resume',
+      'context': 'Un texto',
+      'response': 'Un resumen',
+    });
+    expect(dolly.entrada, 'Un texto');
+    expect(dolly.salida, 'Un resumen');
+  });
+
+  test('quita vacías y duplicadas', () {
+    const a = FilaDataset(instruccion: 'x', salida: 'hola');
+    const b = FilaDataset(instruccion: 'x', salida: 'hola');
+    const vacia = FilaDataset(instruccion: '', salida: '');
+    final out = FiltroDataset.limpiar([a, b, vacia]);
+    expect(out.length, 1);
+  });
+
+  test('filtra contaminación por n-gramas', () {
+    final filas = [
+      const FilaDataset(instruccion: 'q', salida: 'el gato duerme en la casa'),
+      const FilaDataset(instruccion: 'q', salida: 'un perro corre por el campo'),
+    ];
+    final r = FiltroDataset.contaminacion(
+      filas,
+      ['el gato duerme en la casa'],
+      n: 4,
+    );
+    expect(r.quitadas, 1);
+    expect(r.limpias.single.salida, contains('perro'));
+  });
+
+  test('extrae JSON aunque venga con markdown', () {
+    final m = TraductorDataset.extraerJson(
+        '```json\n{"instruction":"a","input":"","output":"b"}\n```');
+    expect(m['output'], 'b');
+  });
+
+  test('similitud Jaccard de palabras', () {
+    expect(TraductorDataset.similitud('hola mundo', 'hola mundo'), 1);
+    expect(TraductorDataset.similitud('hola', 'adios'), 0);
+  });
+
+  test('generador por plantilla respeta el máximo', () {
+    final filas = GeneradorHistorias().porPlantilla(max: 7);
+    expect(filas.length, 7);
+    expect(filas.every((f) => f.salida.isNotEmpty), isTrue);
+    expect(filas.every((f) => f.idioma == 'es'), isTrue);
+  });
+
+  test('validador detecta salida vacía, idioma y duplicadas', () {
+    final filas = [
+      const FilaDataset(instruccion: 'q', salida: 'El gato duerme en la casa.'),
+      const FilaDataset(instruccion: 'q', salida: 'El gato duerme en la casa.'),
+      const FilaDataset(instruccion: 'q', salida: ''),
+      const FilaDataset(
+          instruccion: 'q', salida: 'The dog runs through the field quickly.'),
+    ];
+    final r = ValidadorDataset.validar(filas, idiomaEsperado: 'es');
+    expect(r.total, 4);
+    expect(r.errores, 1); // la salida vacía
+    expect(r.avisos, greaterThanOrEqualTo(2)); // duplicada + idioma en
+  });
+
+  test('detector de idioma', () {
+    expect(DetectorIdioma.detectar('El gato duerme en la casa de mi abuela'),
+        'es');
+    expect(DetectorIdioma.detectar('The cat is sleeping in the house'),
+        'en');
+    expect(DetectorIdioma.detectar(''), '?');
+  });
+
+  test('la pass de sesión vive en memoria y se puede olvidar', () {
+    ClaveSesion.poner('  secreta  ');
+    expect(ClaveSesion.clave, 'secreta');
+    expect(ClaveSesion.hay, isTrue);
+    ClaveSesion.olvidar();
+    expect(ClaveSesion.hay, isFalse);
+  });
+}

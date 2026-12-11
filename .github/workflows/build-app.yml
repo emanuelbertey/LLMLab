@@ -1,0 +1,184 @@
+name: build-app
+
+# FASE APP: compila SOLO Flutter (NO compila Rust):
+#   - APK Android arm64  -> usa el .so que dejó el workflow rust-lib
+#   - Windows x64        -> usa la DLL que dejó el workflow rust-lib
+#
+# Antes de correr esto, ejecutá una vez el workflow "rust-lib".
+on:
+  workflow_dispatch:
+
+env:
+  # Gradle (Android) y CMake (Windows) empaquetan el binario precompilado
+  # en vez de invocar cargo/cargokit.
+  RUST_PREBUILT: '1'
+
+jobs:
+  build:
+    name: app-${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: android
+            os: ubuntu-latest
+            command: flutter build apk --release --target-platform android-arm64
+          - target: windows
+            os: windows-latest
+            command: flutter build windows --release
+
+    steps:
+      - name: Free disk space
+        if: matrix.target == 'android'
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android/sdk/emulator
+          sudo rm -rf /opt/hostedtoolcache
+          df -h
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        if: matrix.target == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # flutter-action corre setup.sh con bash y necesita `unzip` en el
+      # PATH; en runners Windows recientes no viene por defecto.
+      - name: Unzip para flutter-action (Windows)
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $gitUsr = "C:\Program Files\Git\usr\bin"
+          if (Test-Path "$gitUsr\unzip.exe") {
+            echo "$gitUsr" >> $env:GITHUB_PATH
+          }
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Verificar binarios Rust precompilados + bindings
+        shell: bash
+        run: |
+          set -e
+          for f in lib/src/rust/frb_generated.dart rust/src/frb_generated.rs; do
+            if [ ! -f "$f" ]; then
+              echo "Falta $f"
+              echo "Corré primero el workflow 'rust-lib'."
+              exit 1
+            fi
+          done
+          if [ "${{ matrix.target }}" = "android" ]; then
+            for f in librust_lib_lmmlab.so libc++_shared.so; do
+              if [ ! -f "rust_builder/android/src/main/jniLibs/arm64-v8a/$f" ]; then
+                echo "Falta $f en rust_builder/android/src/main/jniLibs/arm64-v8a/"
+                echo "Corré primero el workflow 'rust-lib'."
+                exit 1
+              fi
+            done
+          elif [ "${{ matrix.target }}" = "windows" ]; then
+            if [ ! -f "rust_builder/windows/prebuilt/rust_lib_lmmlab.dll" ]; then
+              echo "Falta rust_builder/windows/prebuilt/rust_lib_lmmlab.dll"
+              echo "Corré primero el workflow 'rust-lib'."
+              exit 1
+            fi
+          fi
+
+      # ------------------------------------------------------------- cache
+      - name: Cache Dart pub packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.pub-cache
+          key: pub-app-${{ runner.os }}-${{ hashFiles('pubspec.yaml') }}
+          restore-keys: pub-app-${{ runner.os }}-
+
+      - name: Cache Gradle
+        if: matrix.target == 'android'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-app-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*') }}
+          restore-keys: gradle-app-${{ runner.os }}-
+
+      # ------------------------------------------------------------- dart
+      - name: Fetch Dart packages
+        run: flutter pub get
+
+      # Los plugins Android del pub-cache pueden traer compileSdk viejo y
+      # Java 1.8: se suben a 36 / 17 antes de compilar.
+      - name: Parche compileSdk de plugins Android
+        if: matrix.target == 'android'
+        shell: bash
+        run: |
+          find "$HOME/.pub-cache/hosted/pub.dev" -path '*/android/build.gradle' -type f | while read -r f; do
+            sed -i -E 's/compileSdk(Version)?[[:space:]]*=?[[:space:]]*[0-9]+/compileSdkVersion 36/g' "$f"
+          done
+          # Módulos Android del propio repo (rust_builder)
+          find "$GITHUB_WORKSPACE" -path '*/android/build.gradle' -type f -not -path '*/build/*' | while read -r f; do
+            sed -i -E 's/compileSdk(Version)?[[:space:]]*=?[[:space:]]*[0-9]+/compileSdkVersion 36/g' "$f"
+            sed -i -E 's/JavaVersion\.VERSION_1_8/JavaVersion.VERSION_17/g' "$f"
+          done
+          echo "compileSdk 36 aplicado a plugins y módulos Android"
+
+      - name: Analyze Dart (fail fast)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      # ------------------------------------------------------------- build
+      - name: Cache Android NDK
+        id: ndk-cache
+        if: matrix.target == 'android'
+        uses: actions/cache@v5
+        with:
+          path: /usr/local/lib/android/sdk/ndk/27.0.12077973
+          key: ndk-27.0.12077973-app-v1
+
+      - name: Install NDK 27
+        if: matrix.target == 'android' && steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          SDKMANAGER=$(ls /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager | head -1)
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "ndk;27.0.12077973" >/dev/null 2>&1
+          test -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/27.0.12077973"
+
+      - name: Enable Windows desktop
+        if: matrix.target == 'windows'
+        run: flutter config --enable-windows-desktop
+
+      - name: Build ${{ matrix.target }}
+        run: ${{ matrix.command }}
+
+      - name: Verificar .so dentro del APK
+        if: matrix.target == 'android'
+        run: |
+          set -e
+          APK=$(ls build/app/outputs/flutter-apk/*.apk | head -1)
+          echo "APK: $APK"
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/librust_lib_lmmlab\.so" || {
+            echo "El APK no trae librust_lib_lmmlab.so"; exit 1;
+          }
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/libc\+\+_shared\.so" || {
+            echo "El APK no trae libc++_shared.so"; exit 1;
+          }
+
+      - name: Verificar DLL junto al .exe
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem -Recurse "build/windows/x64/runner/Release" -Filter "rust_lib_lmmlab.dll" -ErrorAction SilentlyContinue
+          if (-not $dll) { Write-Error "Falta rust_lib_lmmlab.dll en el bundle de Windows"; exit 1 }
+          $dll | ForEach-Object { $_.FullName }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: lmmlab-${{ matrix.target }}
+          path: |
+            build/app/outputs/flutter-apk/*.apk
+            build/windows/x64/runner/Release/**
+          if-no-files-found: error
