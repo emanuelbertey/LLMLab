@@ -30,21 +30,62 @@ class GeneradorHistorias {
     'Le devolvieron un objeto que nunca perdió.',
   ];
 
+  // Plantillas por defecto: la UI las muestra editables; el usuario
+  // define su propio parseo. Variables: {premisa} {personaje} {lugar}
+  // {largas} {i}.
+  static const instruccionDefecto = 'Escribe un cuento corto sobre: {premisa}';
+  static const entradaDefecto = 'Personaje: {personaje}. Lugar: {lugar}.';
+  static const salidaDefecto =
+      '{personaje} llegó a {lugar}. {premisa} Al final, {personaje} entendió que todo cambiaría.';
+  static const promptDefecto =
+      'Escribe un cuento corto en espanol neutro de {largas} palabras '
+      'aproximadamente, sobre esta premisa: "{premisa}".\n'
+      'Personaje: {personaje}. Lugar: {lugar}.\n'
+      'Responde SOLO con el cuento, sin titulo ni markdown.';
+
+  static String expandir(String tpl,
+          {required String premisa,
+          required String personaje,
+          required String lugar,
+          int largas = 150,
+          int i = 0}) =>
+      tpl
+          .replaceAll('{premisa}', premisa)
+          .replaceAll('{personaje}', personaje)
+          .replaceAll('{lugar}', lugar)
+          .replaceAll('{largas}', '$largas')
+          .replaceAll('{i}', '$i');
+
   /// Historias combinatorias (sin modelo): base para el dataset.
-  List<FilaDataset> porPlantilla({int max = 200}) {
+  /// Lista vacía = valores de ejemplo de arriba.
+  List<FilaDataset> porPlantilla({
+    int max = 200,
+    List<String> listaPremisas = semillas,
+    List<String> listaPersonajes = personajes,
+    List<String> listaLugares = lugares,
+    String plantillaInstruccion = instruccionDefecto,
+    String plantillaEntrada = entradaDefecto,
+    String plantillaSalida = salidaDefecto,
+  }) {
+    final premisas = listaPremisas.isEmpty ? semillas : listaPremisas;
+    final pers = listaPersonajes.isEmpty ? personajes : listaPersonajes;
+    final lugs = listaLugares.isEmpty ? lugares : listaLugares;
     final out = <FilaDataset>[];
-    for (final lugar in lugares) {
-      for (final personaje in personajes) {
-        for (final semilla in semillas) {
+    var i = 0;
+    for (final lugar in lugs) {
+      for (final personaje in pers) {
+        for (final premisa in premisas) {
           if (max > 0 && out.length >= max) return out;
+          String x(String tpl) => expandir(tpl,
+              premisa: premisa, personaje: personaje, lugar: lugar, i: i);
           out.add(FilaDataset(
-            instruccion: 'Escribe un cuento corto sobre: $semilla',
-            entrada: 'Personaje: $personaje. Lugar: $lugar.',
-            salida: '$personaje llegó a $lugar. $semilla '
-                'Al final, $personaje entendió que todo cambiaría.',
+            instruccion: x(plantillaInstruccion),
+            entrada: x(plantillaEntrada),
+            salida: x(plantillaSalida),
             idioma: 'es',
             extra: const {'origen': 'plantilla'},
           ));
+          i++;
         }
       }
     }
@@ -52,29 +93,40 @@ class GeneradorHistorias {
   }
 
   /// Historias generadas por el modelo, una a la vez.
+  /// Lista vacía = valores de ejemplo de arriba.
   Future<List<FilaDataset>> conModelo({
     required int cantidad,
     int largas = 150,
+    List<String> listaPremisas = semillas,
+    List<String> listaPersonajes = personajes,
+    List<String> listaLugares = lugares,
+    String plantillaPrompt = promptDefecto,
+    String plantillaInstruccion = instruccionDefecto,
+    String plantillaEntrada = entradaDefecto,
     void Function(int hechas, int total)? progreso,
     bool Function()? cancelado,
   }) async {
     final p = proveedor;
     if (p == null) throw StateError('Falta configurar el proveedor de modelos');
+    final premisas = listaPremisas.isEmpty ? semillas : listaPremisas;
+    final pers = listaPersonajes.isEmpty ? personajes : listaPersonajes;
+    final lugs = listaLugares.isEmpty ? lugares : listaLugares;
     final out = <FilaDataset>[];
     for (var i = 0; i < cantidad; i++) {
       if (cancelado?.call() ?? false) break;
-      final premisa = semillas[i % semillas.length];
-      final personaje = personajes[i % personajes.length];
-      final lugar = lugares[i % lugares.length];
-      final prompt = '''
-Escribe un cuento corto en espanol neutro de $largas palabras
-aproximadamente, sobre esta premisa: "$premisa".
-Personaje: $personaje. Lugar: $lugar.
-Responde SOLO con el cuento, sin titulo ni markdown.''';
-      final texto = await p.completar(prompt, temperatura: 0.8);
+      final premisa = premisas[i % premisas.length];
+      final personaje = pers[i % pers.length];
+      final lugar = lugs[i % lugs.length];
+      String x(String tpl) => expandir(tpl,
+          premisa: premisa,
+          personaje: personaje,
+          lugar: lugar,
+          largas: largas,
+          i: i);
+      final texto = await p.completar(x(plantillaPrompt), temperatura: 0.8);
       out.add(FilaDataset(
-        instruccion: 'Escribe un cuento corto sobre: $premisa',
-        entrada: 'Personaje: $personaje. Lugar: $lugar.',
+        instruccion: x(plantillaInstruccion),
+        entrada: x(plantillaEntrada),
         salida: texto.trim(),
         idioma: 'es',
         extra: const {'origen': 'modelo'},

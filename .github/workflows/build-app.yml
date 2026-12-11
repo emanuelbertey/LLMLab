@@ -85,6 +85,29 @@ jobs:
             TMP=$(mktemp -d)
             flutter create --no-pub --platforms=android --project-name lmmlab "$TMP/app"
             cp -r "$TMP/app/android" android
+            # flutter_local_notifications exige core library desugaring
+            # en :app (checkReleaseAarMetadata, corrida 48889519154).
+            python3 - <<'PY'
+          import pathlib
+          kts = pathlib.Path("android/app/build.gradle.kts")
+          groovy = pathlib.Path("android/app/build.gradle")
+          if kts.exists():
+              t = kts.read_text()
+              if "isCoreLibraryDesugaringEnabled" not in t:
+                  t = t.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+              assert "isCoreLibraryDesugaringEnabled" in t, "compileOptions no esta en build.gradle.kts"
+              if "desugar_jdk_libs" not in t:
+                  t += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+              kts.write_text(t)
+          elif groovy.exists():
+              t = groovy.read_text()
+              if "coreLibraryDesugaringEnabled" not in t:
+                  t = t.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true", 1)
+              assert "coreLibraryDesugaringEnabled" in t, "compileOptions no esta en build.gradle"
+              if "desugar_jdk_libs" not in t:
+                  t += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+              groovy.write_text(t)
+          PY
           fi
           ls android/app
 
