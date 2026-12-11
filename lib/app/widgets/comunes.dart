@@ -7,6 +7,16 @@ Future<String?> elegirJsonl() async {
   return r?.files.single.path;
 }
 
+/// Elige un archivo de una extensión (ej. 'py', 'ipynb') y devuelve su ruta.
+Future<String?> elegirPorExtension(String ext) async {
+  final r = await FilePicker.platform.pickFiles(
+    allowMultiple: false,
+    type: FileType.custom,
+    allowedExtensions: [ext],
+  );
+  return r?.files.single.path;
+}
+
 /// Elige varios archivos y devuelve sus rutas.
 Future<List<String>> elegirVarios() async {
   final r = await FilePicker.platform.pickFiles(allowMultiple: true);

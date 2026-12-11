@@ -11,6 +11,7 @@ class RepositorioDataset {
   RepositorioDataset._();
 
   static Future<List<FilaDataset>> leer(String ruta) async {
+    if (ruta.toLowerCase().endsWith('.txt')) return leerTexto(ruta);
     final f = File(ruta);
     if (!await f.exists()) return [];
     final out = <FilaDataset>[];
@@ -25,6 +26,40 @@ class RepositorioDataset {
       } else if (m is Map) {
         out.add(FilaDataset.fromJson(m.cast<String, Object?>()));
       }
+    }
+    return out;
+  }
+
+  /// Lee texto plano por bloques: marcas `--- título ---` seguidas
+  /// del cuerpo. Sin marcas, cada párrafo separado por línea en blanco
+  /// es una fila con sólo salida.
+  static Future<List<FilaDataset>> leerTexto(String ruta) async {
+    final f = File(ruta);
+    if (!await f.exists()) return [];
+    final contenido = await f.readAsString();
+    final marca = RegExp(r'^---\s*(.*?)\s*---\s*$', multiLine: true);
+    if (!marca.hasMatch(contenido)) {
+      return contenido
+          .split(RegExp(r'\n\s*\n'))
+          .map((p) => p.trim())
+          .where((p) => p.isNotEmpty)
+          .map((p) => FilaDataset(instruccion: '', salida: p))
+          .toList();
+    }
+    final out = <FilaDataset>[];
+    var titulo = '';
+    var inicio = 0;
+    for (final m in marca.allMatches(contenido)) {
+      final cuerpo = contenido.substring(inicio, m.start).trim();
+      if (cuerpo.isNotEmpty) {
+        out.add(FilaDataset(instruccion: titulo, salida: cuerpo));
+      }
+      titulo = m.group(1)?.trim() ?? '';
+      inicio = m.end;
+    }
+    final resto = contenido.substring(inicio).trim();
+    if (resto.isNotEmpty) {
+      out.add(FilaDataset(instruccion: titulo, salida: resto));
     }
     return out;
   }

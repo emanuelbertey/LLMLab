@@ -41,14 +41,29 @@ class ColabPantalla extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ejemplos = ejemplosKernel.where((e) => e.vaA('colab')).toList();
+    final colab = ejemplosKernel.where((e) => e.vaA('colab')).toList();
+    final scripts = colab.where((e) => !e.notebook).toList();
+    final cuadernos = colab.where((e) => e.notebook).toList();
+
+    Widget tarjeta(EjemploKernel e) => Card(
+          child: ListTile(
+            leading: Icon(
+                e.notebook ? Icons.menu_book_rounded : Icons.terminal_rounded),
+            title: Text(e.nombre),
+            subtitle:
+                Text(e.descripcion, style: const TextStyle(fontSize: 11)),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => _ver(context, e),
+          ),
+        );
+
     return ListView(padding: const EdgeInsets.all(16), children: [
       const Text('Cliente Colab',
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
       const SizedBox(height: 4),
       const Text(
-        'El cliente nativo en Dart vive en lib/colab_cli. Los ejemplos de abajo '
-        'también se pueden enviar como kernel desde la pestaña Kaggle.',
+        'Sesiones, keep-alive, tareas y cuaderno de celdas. Los ejemplos '
+        'de abajo también se pueden enviar como kernel desde la pestaña Kaggle.',
         style: TextStyle(fontSize: 12),
       ),
       const SizedBox(height: 12),
@@ -62,24 +77,47 @@ class ColabPantalla extends StatelessWidget {
         'Adentro: sesiones, keep-alive, tareas (script) y cuaderno de celdas.',
         style: TextStyle(fontSize: 11),
       ),
+      if (scripts.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        const Text('Scripts (.py)',
+            style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        for (final e in scripts) tarjeta(e),
+      ],
+      if (cuadernos.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        const Text('Cuadernos (.ipynb)',
+            style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        for (final e in cuadernos) tarjeta(e),
+      ],
       const SizedBox(height: 12),
-      for (final e in ejemplos)
-        Card(
-          child: ListTile(
-            leading: Icon(
-                e.notebook ? Icons.menu_book_rounded : Icons.terminal_rounded),
-            title: Text(e.nombre),
-            subtitle: Text(e.descripcion,
-                style: const TextStyle(fontSize: 11)),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => _ver(context, e),
-          ),
+      const Text('Tareas y celdas',
+          style: TextStyle(fontWeight: FontWeight.bold)),
+      const SizedBox(height: 4),
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.playlist_add_rounded),
+          title: const Text('Tareas (scripts en una sesión)'),
+          subtitle: const Text(
+              'Adentro del cliente: Abrir cliente Colab → una sesión → ⋮ → Tareas. '
+              'Ahí creás, editás, duplicás y enviás plantillas Python a la celda viva.',
+              style: TextStyle(fontSize: 11)),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => showColabDialog(context),
         ),
-      const SizedBox(height: 8),
-      const Text(
-        'Pendiente: enganchar ColabTasksScreen en esta sección cuando el port '
-        'termine de compilar (no hay SDK de Flutter en esta máquina).',
-        style: TextStyle(fontSize: 12),
+      ),
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.terminal_rounded),
+          title: const Text('Celdas (cuaderno Python)'),
+          subtitle: const Text(
+              'La celda viva como cuaderno: Abrir cliente Colab → una sesión → '
+              'botón de terminal. Ahí ejecutás celda por celda.',
+              style: TextStyle(fontSize: 11)),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => showColabDialog(context),
+        ),
       ),
     ]);
   }

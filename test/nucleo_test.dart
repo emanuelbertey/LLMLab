@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lmmlab/dataset/filtro.dart';
 import 'package:lmmlab/dataset/generador.dart';
 import 'package:lmmlab/dataset/modelo.dart';
+import 'package:lmmlab/dataset/rangos_hf.dart';
+import 'package:lmmlab/dataset/repositorio.dart';
 import 'package:lmmlab/services/clave_sesion.dart';
 import 'package:lmmlab/translate/traductor_dataset.dart';
 import 'package:lmmlab/validate/idioma.dart';
@@ -87,6 +89,27 @@ void main() {
     expect(DetectorIdioma.detectar('The cat is sleeping in the house'),
         'en');
     expect(DetectorIdioma.detectar(''), '?');
+  });
+
+  test('lee TXT por bloques con título', () async {
+    final dir = Directory.systemTemp.createTempSync('lmmlab_txt_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final f = File('${dir.path}/wiki.txt')
+      ..writeAsStringSync('--- Andorra ---\nTexto de Andorra.\n\n'
+          '--- Bogotá ---\nTexto de Bogotá.\n');
+    final filas = await RepositorioDataset.leer(f.path);
+    expect(filas.length, 2);
+    expect(filas[0].instruccion, 'Andorra');
+    expect(filas[0].salida, 'Texto de Andorra.');
+    expect(filas[1].instruccion, 'Bogotá');
+  });
+
+  test('bytes de fila wiki con título', () {
+    final fila = <String, Object?>{'title': 'A', 'text': 'hola'};
+    expect(ServicioRangosHf.bytesDeFila(fila),
+        utf8.encode('--- A ---\nhola\n\n').length);
+    expect(ServicioRangosHf.filaDe(fila).salida, 'hola');
+    expect(ServicioRangosHf.filaDe(fila).instruccion, 'A');
   });
 
   test('la pass de sesión vive en memoria y se puede olvidar', () {

@@ -447,6 +447,16 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                               ColabService().activeEndpoint == s.endpoint)
                             const Icon(Icons.timer,
                                 size: 16, color: Colors.blue),
+                          IconButton(
+                            tooltip: 'Celdas (Python)',
+                            icon: const Icon(Icons.terminal, size: 20),
+                            onPressed: () => _openPython(s),
+                          ),
+                          IconButton(
+                            tooltip: 'Tareas',
+                            icon: const Icon(Icons.playlist_add, size: 20),
+                            onPressed: () => _openTasks(s),
+                          ),
                           PopupMenuButton<String>(
                             onSelected: (v) async {
                               switch (v) {
@@ -488,20 +498,6 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                               }
                             },
                             itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                  value: 'python',
-                                  child: Row(children: [
-                                    Icon(Icons.terminal, size: 18),
-                                    SizedBox(width: 8),
-                                    Text('Python'),
-                                  ])),
-                              PopupMenuItem(
-                                  value: 'tareas',
-                                  child: Row(children: [
-                                    Icon(Icons.playlist_add, size: 18),
-                                    SizedBox(width: 8),
-                                    Text('Tareas'),
-                                  ])),
                               PopupMenuItem(
                                   value: 'unassign',
                                   child: Row(children: [

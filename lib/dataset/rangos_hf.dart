@@ -1,0 +1,148 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'modelo.dart';
+
+/// Resultado de pedir un bloque por rango.
+class ResultadoRango {
+  final List<FilaDataset> filas;
+  final int bytes;
+  final int bytesSaltados;
+  final bool agotado;
+
+  const ResultadoRango({
+    required this.filas,
+    required this.bytes,
+    required this.bytesSaltados,
+    required this.agotado,
+  });
+}
+
+/// Trae un bloque por rango de bytes desde Hugging Face: el bloque N
+/// es la ventana absoluta `[N*MB, (N+1)*MB)` del stream del dataset,
+/// contada sobre el texto formateado de cada fila. No baja el dataset
+/// entero: pide páginas de filas al datasets-server y descarta las de
+/// los bloques anteriores.
+///
+/// Para filas con `title`/`text` (Wikipedia) el texto contado es
+/// `--- titulo ---\ntexto\n\n`.
+class ServicioRangosHf {
+  final http.Client _client;
+  final bool _propio;
+
+  ServicioRangosHf({http.Client? client})
+      : _client = client ?? http.Client(),
+        _propio = client == null;
+
+  void cerrar() {
+    if (_propio) _client.close();
+  }
+
+  /// Texto con el que se cuentan los bytes de una fila.
+  static String textoDeFila(Map<String, Object?> fila) {
+    final titulo = fila['title'];
+    final texto = fila['text'];
+    if (titulo != null && texto != null) return '--- $titulo ---\n$texto\n\n';
+    final t = fila['text'] ?? fila['output'] ?? fila['response'] ?? fila['salida'];
+    if (t != null) return '$t\n\n';
+    return jsonEncode(fila);
+  }
+
+  static int bytesDeFila(Map<String, Object?> fila) =>
+      utf8.encode(textoDeFila(fila)).length;
+
+  /// Fila del servidor al formato común. Si trae `text` y el parseo
+  /// Alpaca/Dolly quedó sin salida, usa el título como instrucción y
+  /// el texto como salida.
+  static FilaDataset filaDe(Map<String, Object?> fila) {
+    final porJson = FilaDataset.fromJson(Map<String, Object?>.from(fila));
+    final texto = fila['text'];
+    if (porJson.salida.isNotEmpty || texto == null) return porJson;
+    final extra = Map<String, Object?>.from(fila)
+      ..remove('title')
+      ..remove('text');
+    return FilaDataset(
+      instruccion: '${fila['title'] ?? ''}',
+      salida: '$texto',
+      extra: extra,
+    );
+  }
+
+  Future<ResultadoRango> traerBloque({
+    required String dataset,
+    String? config,
+    String split = 'train',
+    required int bloque,
+    double bloqueMb = 3.0,
+    String? token,
+    void Function(int filas, int bytes, int saltados)? progreso,
+  }) async {
+    if (dataset.trim().isEmpty) {
+      throw ArgumentError('dataset vacío');
+    }
+    if (bloque < 0) throw ArgumentError('bloque debe ser >= 0');
+    if (!(bloqueMb > 0)) throw ArgumentError('bloqueMb debe ser > 0');
+
+    final objetivo = (bloqueMb * 1024 * 1024).round();
+    final aSaltar = bloque * objetivo;
+    final filas = <FilaDataset>[];
+    var offset = 0;
+    var saltados = 0;
+    var bytes = 0;
+
+    while (true) {
+      final params = <String, String>{
+        'dataset': dataset.trim(),
+        'split': split.trim().isEmpty ? 'train' : split.trim(),
+        'offset': '$offset',
+        'length': '100',
+      };
+      if (config != null && config.trim().isNotEmpty) {
+        params['config'] = config.trim();
+      }
+      final uri = Uri.https('datasets-server.huggingface.co', '/rows', params);
+      final r = await _client.get(uri, headers: {
+        if (token != null && token.trim().isNotEmpty)
+          'Authorization': 'Bearer ${token.trim()}',
+      }).timeout(const Duration(seconds: 60));
+      if (r.statusCode != 200) {
+        final cuerpo = r.body.length > 300 ? r.body.substring(0, 300) : r.body;
+        throw StateError('datasets-server HTTP ${r.statusCode}: $cuerpo');
+      }
+      final m = jsonDecode(r.body) as Map<String, Object?>;
+      final rows = (m['rows'] as List?) ?? const [];
+      if (rows.isEmpty) {
+        return ResultadoRango(
+            filas: filas, bytes: bytes, bytesSaltados: saltados, agotado: true);
+      }
+      for (final item in rows) {
+        final row =
+            ((item as Map)['row'] as Map).cast<String, Object?>();
+        final tam = bytesDeFila(row);
+        if (saltados < aSaltar) {
+          saltados += tam;
+          progreso?.call(filas.length, bytes, saltados);
+          continue;
+        }
+        // Artículo más grande que el bloque: se saltea.
+        if (tam > objetivo) {
+          progreso?.call(filas.length, bytes, saltados);
+          continue;
+        }
+        if (bytes + tam > objetivo) {
+          return ResultadoRango(
+              filas: filas, bytes: bytes, bytesSaltados: saltados, agotado: false);
+        }
+        filas.add(filaDe(row));
+        bytes += tam;
+        progreso?.call(filas.length, bytes, saltados);
+      }
+      offset += rows.length;
+      if (rows.length < 100) {
+        return ResultadoRango(
+            filas: filas, bytes: bytes, bytesSaltados: saltados, agotado: true);
+      }
+    }
+  }
+}

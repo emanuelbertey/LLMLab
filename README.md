@@ -1,4 +1,8 @@
-# lmmlab
+<p align="center">
+  <img src="capture/icon.png" alt="lmmlab" width="180">
+</p>
+
+<h1 align="center">lmmlab</h1>
 
 Laboratorio de datasets en **Flutter + Rust**: descarga datasets desde
 Hugging Face, los traduce a otro idioma con modelos free por API key,
@@ -7,6 +11,20 @@ valida, además de un **cliente Colab** nativo en Dart
 
 Corre en **Android, Windows y Linux** (notificaciones del sistema en los
 tres).
+
+## Capturas
+
+<p align="center">
+  <img src="capture/colab.png" alt="Cliente Colab" width="466">
+  <br>
+  <sub>Cliente Colab: sesiones, tareas y cuaderno de celdas.</sub>
+</p>
+
+<p align="center">
+  <img src="capture/kaggle.png" alt="Kaggle" width="620">
+  <br>
+  <sub>Kaggle: subir/bajar datasets y modelos, y enviar kernels (script o cuaderno).</sub>
+</p>
 
 ## Módulos
 

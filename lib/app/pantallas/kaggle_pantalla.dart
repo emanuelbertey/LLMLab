@@ -10,10 +10,17 @@ import '../../kaggle/kaggle_service.dart';
 import '../ajustes_api.dart';
 import '../widgets/comunes.dart';
 
-/// Dataset/modelo en Kaggle: validar cuenta, subir y bajar.
-///
-/// El kernel (mandar notebooks y ejecutar código) lo agrega el otro
-/// agente en lib/kaggle; acá se sumará cuando esté.
+/// Primer ejemplo de Kaggle del tipo pedido (script o cuaderno).
+EjemploKernel? _primerEjemploKaggle(bool notebook) {
+  for (final e in ejemplosKernel) {
+    if (e.vaA('kaggle') && e.notebook == notebook) return e;
+  }
+  return null;
+}
+
+/// Dataset/modelo en Kaggle, por secciones: 1 Cuenta (validar; la
+/// credencial vive en Ajustes), 2 Subir, 3 Bajar, 4 Kernel —con modo
+/// Script (.py) o Cuaderno (.ipynb) separados—, log y comandos.
 class KagglePantalla extends StatefulWidget {
   const KagglePantalla({super.key});
 
@@ -30,8 +37,22 @@ class _KagglePantallaState extends State<KagglePantalla> {
   bool _correr = true;
   bool _cancelarKernel = false;
   String _kernelEstado = '';
-  EjemploKernel _ejemplo =
-      ejemplosKernel.firstWhere((e) => e.vaA('kaggle'));
+  // Kernel: script (.py) y cuaderno (.ipynb) van por separado.
+  bool _cuaderno = false;
+  String? _kernelRuta;
+  EjemploKernel? _ejemploScript = _primerEjemploKaggle(false);
+  EjemploKernel? _ejemploCuaderno = _primerEjemploKaggle(true);
+
+  EjemploKernel? get _ejemplo => _cuaderno ? _ejemploCuaderno : _ejemploScript;
+
+  List<EjemploKernel> get _ejemplosDelModo => ejemplosKernel
+      .where((e) => e.vaA('kaggle') && e.notebook == _cuaderno)
+      .toList();
+
+  Future<void> _elegirKernel() async {
+    final r = await elegirPorExtension(_cuaderno ? 'ipynb' : 'py');
+    if (r != null && mounted) setState(() => _kernelRuta = r);
+  }
   bool _esModelo = false;
   bool _ocupado = false;
   String _estado = 'Validá la cuenta y subí o bajá archivos';
@@ -157,7 +178,8 @@ class _KagglePantallaState extends State<KagglePantalla> {
           'Necesitás el token de Kaggle y el slug owner/nombre');
       return;
     }
-    final ruta = await elegirJsonl();
+    final ruta =
+        _kernelRuta ?? await elegirPorExtension(_cuaderno ? 'ipynb' : 'py');
     if (ruta == null) return;
     setState(() {
       _ocupado = true;
@@ -168,7 +190,7 @@ class _KagglePantallaState extends State<KagglePantalla> {
         slug: _kernelSlug.text.trim(),
         titulo: os.$2,
         codigo: await File(ruta).readAsString(),
-        notebook: ruta.toLowerCase().endsWith('.ipynb'),
+        notebook: _cuaderno,
         acelerador: _acelerador == 'cpu' ? null : _acelerador,
         correr: _correr,
       );
@@ -190,17 +212,23 @@ class _KagglePantallaState extends State<KagglePantalla> {
           'Necesitás el token de Kaggle y el slug owner/nombre');
       return;
     }
+    final ej = _ejemplo;
+    if (ej == null) {
+      setState(() => _kernelEstado =
+          'No hay ejemplo de ${_cuaderno ? 'cuaderno' : 'script'} para Kaggle');
+      return;
+    }
     setState(() {
       _ocupado = true;
-      _kernelEstado = 'Enviando ejemplo ${_ejemplo.nombre}…';
+      _kernelEstado = 'Enviando ejemplo ${ej.nombre}…';
     });
     try {
-      final codigo = await cargarEjemplo(_ejemplo);
+      final codigo = await cargarEjemplo(ej);
       final r = await kd.Kaggle(_tokenKaggle).pushKernel(
         slug: _kernelSlug.text.trim(),
         titulo: os.$2,
         codigo: codigo,
-        notebook: _ejemplo.notebook,
+        notebook: ej.notebook,
         acelerador: _acelerador == 'cpu' ? null : _acelerador,
         correr: _correr,
       );
@@ -223,7 +251,8 @@ class _KagglePantallaState extends State<KagglePantalla> {
           'Necesitás el token de Kaggle y el slug owner/nombre');
       return;
     }
-    final ruta = await elegirJsonl();
+    final ruta =
+        _kernelRuta ?? await elegirPorExtension(_cuaderno ? 'ipynb' : 'py');
     if (ruta == null) return;
     final k = kd.Kaggle(_tokenKaggle);
     setState(() {
@@ -236,7 +265,7 @@ class _KagglePantallaState extends State<KagglePantalla> {
         slug: _kernelSlug.text.trim(),
         titulo: os.$2,
         codigo: await File(ruta).readAsString(),
-        notebook: ruta.toLowerCase().endsWith('.ipynb'),
+        notebook: _cuaderno,
         acelerador: _acelerador == 'cpu' ? null : _acelerador,
         correr: true,
       );
@@ -308,9 +337,32 @@ class _KagglePantallaState extends State<KagglePantalla> {
       const Text('Kaggle',
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
       const SizedBox(height: 4),
-      const Text('Dataset/modelo: subir y bajar. El kernel se suma aparte.',
+      const Text(
+          'Subí y bajá datasets/modelos, y enviá kernels. '
+          'La cuenta de Kaggle se carga en Ajustes.',
           style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 12),
+      const SizedBox(height: 16),
+      const Text('1 · Cuenta',
+          style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 4),
+      const Text('Usuario y clave/KGAT viven en Ajustes. Validá que la cuenta responde:',
+          style: TextStyle(fontSize: 12)),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _ocupado ? null : _validar,
+        icon: const Icon(Icons.verified_user_rounded),
+        label: const Text('Validar cuenta'),
+      ),
+      if (_ocupado) ...[
+        const SizedBox(height: 8),
+        const LinearProgressIndicator(),
+      ],
+      const SizedBox(height: 4),
+      Text(_estado, style: const TextStyle(fontSize: 12)),
+      const Divider(height: 24),
+      const Text('2 · Subir dataset o modelo',
+          style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
       Row(children: [
         Expanded(
           child: TextField(
@@ -334,11 +386,6 @@ class _KagglePantallaState extends State<KagglePantalla> {
       ]),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        OutlinedButton.icon(
-          onPressed: _ocupado ? null : _validar,
-          icon: const Icon(Icons.verified_user_rounded),
-          label: const Text('Validar cuenta'),
-        ),
         FilledButton.icon(
           onPressed: _ocupado ? null : _subir,
           icon: const Icon(Icons.upload_rounded),
@@ -346,7 +393,7 @@ class _KagglePantallaState extends State<KagglePantalla> {
         ),
       ]),
       const Divider(height: 24),
-      const Text('Bajar de un dataset',
+      const Text('3 · Bajar un archivo de un dataset',
           style: TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
       Row(children: [
@@ -377,8 +424,12 @@ class _KagglePantallaState extends State<KagglePantalla> {
         label: const Text('Bajar archivo'),
       ),
       const Divider(height: 24),
-      const Text('Kernel: enviar notebook (.ipynb) o script (.py)',
+      const Text('4 · Kernel',
           style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 4),
+      const Text('Script y cuaderno van por separado: elegí el tipo, '
+          'el archivo o un ejemplo de ese tipo, y ejecutá.',
+          style: TextStyle(fontSize: 12)),
       const SizedBox(height: 8),
       TextField(
         controller: _kernelSlug,
@@ -388,11 +439,40 @@ class _KagglePantallaState extends State<KagglePantalla> {
             isDense: true),
       ),
       const SizedBox(height: 8),
+      SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(
+              value: false,
+              icon: Icon(Icons.code_rounded),
+              label: Text('Script (.py)')),
+          ButtonSegment(
+              value: true,
+              icon: Icon(Icons.book_rounded),
+              label: Text('Cuaderno (.ipynb)')),
+        ],
+        selected: {_cuaderno},
+        onSelectionChanged: _ocupado
+            ? null
+            : (s) => setState(() {
+                  _cuaderno = s.first;
+                  _kernelRuta = null;
+                }),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _ocupado ? null : _elegirKernel,
+        icon: const Icon(Icons.folder_open_rounded),
+        label: Text(_kernelRuta == null
+            ? (_cuaderno ? 'Elegir cuaderno .ipynb' : 'Elegir script .py')
+            : nombreBase(_kernelRuta!)),
+      ),
+      const SizedBox(height: 8),
       Wrap(
         spacing: 8,
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          const Text('Acelerador:'),
           DropdownButton<String>(
             value: _acelerador,
             items: const [
@@ -410,23 +490,41 @@ class _KagglePantallaState extends State<KagglePantalla> {
         ],
       ),
       const SizedBox(height: 8),
-      DropdownButton<EjemploKernel>(
-        value: _ejemplo,
-        isExpanded: true,
-        isDense: true,
-        items: [
-          for (final e in ejemplosKernel.where((e) => e.vaA('kaggle')))
-            DropdownMenuItem(
-              value: e,
-              child: Text('Ejemplo: ${e.nombre}',
-                  overflow: TextOverflow.ellipsis),
-            ),
-        ],
-        onChanged: (v) {
-          if (v != null) setState(() => _ejemplo = v);
-        },
-      ),
+      const Text('Ejemplo para enviar (de este tipo):'),
+      const SizedBox(height: 4),
+      if (_ejemplosDelModo.isEmpty)
+        const Text('Sin ejemplos de este tipo para Kaggle.',
+            style: TextStyle(fontSize: 12))
+      else
+        DropdownButton<EjemploKernel>(
+          value: _ejemplo,
+          isExpanded: true,
+          isDense: true,
+          items: [
+            for (final e in _ejemplosDelModo)
+              DropdownMenuItem(
+                value: e,
+                child: Text('Ejemplo: ${e.nombre}',
+                    overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: _ocupado
+              ? null
+              : (v) {
+                  if (v == null) return;
+                  setState(() {
+                    if (_cuaderno) {
+                      _ejemploCuaderno = v;
+                    } else {
+                      _ejemploScript = v;
+                    }
+                  });
+                },
+        ),
       const SizedBox(height: 8),
+      const Text('Comandos:',
+          style: TextStyle(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 4),
       Wrap(spacing: 8, runSpacing: 8, children: [
         FilledButton.icon(
           onPressed: _ocupado ? null : _correrKernel,
@@ -439,10 +537,15 @@ class _KagglePantallaState extends State<KagglePantalla> {
           label: const Text('Subir kernel'),
         ),
         OutlinedButton.icon(
-          onPressed: _ocupado ? null : _enviarEjemplo,
+          onPressed: (_ocupado || _ejemplo == null) ? null : _enviarEjemplo,
           icon: const Icon(Icons.send_rounded),
           label: const Text('Enviar ejemplo'),
         ),
+      ]),
+      const SizedBox(height: 8),
+      const Text('Consultar:', style: TextStyle(fontSize: 12)),
+      const SizedBox(height: 4),
+      Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton.icon(
           onPressed: _ocupado ? null : _estadoKernel,
           icon: const Icon(Icons.query_stats_rounded),
@@ -466,13 +569,27 @@ class _KagglePantallaState extends State<KagglePantalla> {
           ),
       ]),
       if (_kernelEstado.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        SelectableText(_kernelEstado,
-            style: const TextStyle(fontSize: 11, fontFamily: 'monospace')),
+        const SizedBox(height: 12),
+        const Text('Log / salida',
+            style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: SingleChildScrollView(
+              child: SelectableText(_kernelEstado,
+                  style: const TextStyle(
+                      fontSize: 11, fontFamily: 'monospace')),
+            ),
+          ),
+        ),
       ],
-      const SizedBox(height: 12),
-      if (_ocupado) const LinearProgressIndicator(),
-      Text(_estado, style: const TextStyle(fontSize: 12)),
     ]);
   }
 }
