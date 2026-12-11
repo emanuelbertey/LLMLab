@@ -7,13 +7,24 @@ cmake_minimum_required(VERSION 3.10)
 set(PROJECT_NAME "rust_lib_lmmlab")
 project(${PROJECT_NAME} LANGUAGES CXX)
 
-include("../cargokit/cmake/cargokit.cmake")
-apply_cargokit(${PROJECT_NAME} ../../rust rust_lib_lmmlab "")
-
-# List of absolute paths to libraries that should be bundled with the plugin.
-# This list could contain prebuilt libraries, or libraries created by an
-# external build triggered from this build file.
-set(rust_lib_lmmlab_bundled_libraries
-  "${${PROJECT_NAME}_cargokit_lib}"
-  PARENT_SCOPE
-)
+# RUST_PREBUILT=1: build-app NO compila Rust; empaqueta el .so que
+# dejo rust-lib en linux/prebuilt/.
+if(DEFINED ENV{RUST_PREBUILT} AND "$ENV{RUST_PREBUILT}" STREQUAL "1")
+  set(PREBUILT_LIB "${CMAKE_CURRENT_SOURCE_DIR}/prebuilt/librust_lib_lmmlab.so")
+  if(NOT EXISTS "${PREBUILT_LIB}")
+    message(FATAL_ERROR
+      "RUST_PREBUILT=1 pero falta ${PREBUILT_LIB}. "
+      "Corre primero el workflow 'rust-lib'.")
+  endif()
+  set(rust_lib_lmmlab_bundled_libraries
+    "${PREBUILT_LIB}"
+    PARENT_SCOPE
+  )
+else()
+  include("../cargokit/cmake/cargokit.cmake")
+  apply_cargokit(${PROJECT_NAME} ../../rust rust_lib_lmmlab "")
+  set(rust_lib_lmmlab_bundled_libraries
+    "${${PROJECT_NAME}_cargokit_lib}"
+    PARENT_SCOPE
+  )
+endif()

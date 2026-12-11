@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/clave_sesion.dart';
 import '../services/settings.dart';
 import 'ajustes_api.dart';
+import 'dev_cli.dart';
 import 'app.dart';
 
 /// Pide la pass al iniciar y recién ahí arranca la app.
@@ -10,7 +11,9 @@ import 'app.dart';
 /// La pass vive solo en memoria ([ClaveSesion]): abre `app.db`, cifra las
 /// credenciales de Colab y las claves de API.
 class Arranque extends StatefulWidget {
-  const Arranque({super.key});
+  const Arranque({super.key, this.dev = const DevCli()});
+
+  final DevCli dev;
 
   @override
   State<Arranque> createState() => _ArranqueState();
@@ -28,6 +31,15 @@ class _ArranqueState extends State<Arranque> {
     super.dispose();
   }
 
+  @override
+  void initState() {
+    super.initState();
+    if (widget.dev.dev) {
+      _pass.text = DevCli.passDev;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _entrar());
+    }
+  }
+
   Future<void> _entrar() async {
     final pass = _pass.text.trim();
     if (pass.isEmpty) {
@@ -42,6 +54,17 @@ class _ArranqueState extends State<Arranque> {
     try {
       await Settings.instance.load();
       await AjustesApi.instancia.cargar();
+      if (widget.dev.dev) {
+        final d = widget.dev;
+        final a = AjustesApi.instancia;
+        if (d.apiKey != null) a.apiKey = d.apiKey!;
+        if (d.kaggleToken != null) a.kaggleKey = d.kaggleToken!;
+        if (d.hfToken != null) a.hfToken = d.hfToken!;
+        if (d.kaggleUser != null) a.kaggleUser = d.kaggleUser!;
+        if (d.baseUrl != null) a.baseUrl = d.baseUrl!;
+        if (d.modelo != null) a.modelo = d.modelo!;
+        await a.guardar();
+      }
       if (!mounted) return;
       setState(() => _listo = true);
     } catch (e) {
