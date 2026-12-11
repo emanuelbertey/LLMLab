@@ -45,28 +45,60 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # flutter-action corre setup.sh con bash y necesita `unzip` en el
-      # PATH; en runners Windows recientes no viene por defecto.
-      - name: Unzip para flutter-action (Windows)
+      # flutter-action no va en Windows: su setup.sh necesita `unzip`
+      # y en las imagenes windows recientes ya no viene (ni en Git
+      # usr\bin ni en mingw64\bin; ver corrida 48884356779). Aca se
+      # instala Flutter a mano con Expand-Archive, sin unzip.
+      - name: Instalar Flutter (Windows, sin unzip)
         if: matrix.target == 'windows'
         shell: pwsh
         run: |
-          # En runners Windows unzip.exe puede estar en usr\bin o en
-          # mingw64\bin según la versión de Git: se buscan los dos.
-          $candidatos = @(
-            "C:\Program Files\Git\usr\bin",
-            "C:\Program Files\Git\mingw64\bin"
-          )
-          $unzip = $candidatos | Where-Object { Test-Path "$_\unzip.exe" } | Select-Object -First 1
-          if (-not $unzip) {
-            throw "No se encontró unzip.exe en Git para Windows"
-          }
-          echo "$unzip" >> $env:GITHUB_PATH
-          Write-Host "unzip: $unzip"
+          $rel = Invoke-RestMethod "https://storage.googleapis.com/flutter_infra_release/releases/releases_windows.json"
+          $stable = $rel.releases | Where-Object { $_.channel -eq 'stable' } | Sort-Object release_date -Descending | Select-Object -First 1
+          if (-not $stable) { throw "Sin release stable de Flutter" }
+          $url = "$($rel.base_url)/$($stable.archive)"
+          $zip = Join-Path $env:RUNNER_TEMP "flutter.zip"
+          Invoke-WebRequest $url -OutFile $zip
+          Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP -Force
+          $flutterBin = Join-Path $env:RUNNER_TEMP "flutter\bin"
+          echo $flutterBin >> $env:GITHUB_PATH
+          # Mismo PUB_CACHE que cachea el paso de cache (~/.pub-cache).
+          $pubCache = Join-Path $env:USERPROFILE ".pub-cache"
+          New-Item -ItemType Directory -Force $pubCache | Out-Null
+          echo "PUB_CACHE=$pubCache" >> $env:GITHUB_ENV
+          & (Join-Path $flutterBin "flutter.bat") --version
 
       - uses: subosito/flutter-action@v2
+        if: matrix.target != 'windows'
         with:
           channel: stable
+
+      # El repo no trae las carpetas de plataforma (android/windows):
+      # se generan solo si faltan, desde una plantilla temporal, sin
+      # tocar el resto del proyecto. Cuando se commiteen, no-op.
+      - name: Generar android/ si falta
+        if: matrix.target == 'android'
+        shell: bash
+        run: |
+          set -e
+          if [ ! -d android ]; then
+            TMP=$(mktemp -d)
+            flutter create --no-pub --platforms=android --project-name lmmlab "$TMP/app"
+            cp -r "$TMP/app/android" android
+          fi
+          ls android/app
+
+      - name: Generar windows/ si falta
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "windows\runner\CMakeLists.txt")) {
+            $tmp = Join-Path $env:RUNNER_TEMP "platgen"
+            flutter create --no-pub --platforms=windows --project-name lmmlab $tmp
+            if (Test-Path windows) { Remove-Item -Recurse -Force windows }
+            Copy-Item -Recurse (Join-Path $tmp "windows") windows
+          }
+          Get-ChildItem windows\runner | Select-Object -First 5
 
       - name: Verificar binarios Rust precompilados + bindings
         shell: bash
