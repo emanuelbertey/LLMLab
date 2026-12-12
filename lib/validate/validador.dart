@@ -44,10 +44,15 @@ class ValidadorDataset {
     final vistos = <String, int>{};
     for (var i = 0; i < filas.length; i++) {
       final f = filas[i];
-      if (f.salida.trim().isEmpty) {
+      // A chat row has no `output`: it is valid with at least one
+      // message that has content.
+      final esChat = f.isChat;
+      final chatConTexto =
+          f.messages.any((m) => '${m['content'] ?? ''}'.trim().isNotEmpty);
+      if (esChat ? !chatConTexto : f.salida.trim().isEmpty) {
         incidencias.add(Incidencia(i, Severidad.error, 'Salida vacía'));
       }
-      if (f.instruccion.trim().isEmpty) {
+      if (!esChat && f.instruccion.trim().isEmpty) {
         incidencias.add(Incidencia(i, Severidad.aviso, 'Instrucción vacía'));
       }
       final idioma = DetectorIdioma.detectar(f.texto);

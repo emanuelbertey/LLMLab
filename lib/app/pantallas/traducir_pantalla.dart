@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../translate/proveedor_openai.dart';
@@ -20,8 +23,44 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
   ResultadoValidacion? _validacion;
   String _estado = 'Elegí un JSONL y traducí (checkpoint: reanuda solo)';
 
-  String get _salida =>
-      _entrada == null ? '' : conSufijo(_entrada!, '_${AjustesApi.instancia.idiomaDestino}');
+  /// Destino editable: por defecto junto al de entrada con sufijo del
+  /// idioma. Se puede cambiar, pero el checkpoint reanuda por este path:
+  /// si se cambia, empieza un archivo nuevo.
+  final _salidaCtrl = TextEditingController();
+
+  String get _salida => _salidaCtrl.text.trim();
+
+  @override
+  void dispose() {
+    _salidaCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _elegirSalida() async {
+    final r = await FilePicker.platform.saveFile(
+      dialogTitle: 'Guardar traducción como…',
+      fileName: _salida.isEmpty ? 'traducido.jsonl' : nombreBase(_salida),
+    );
+    if (r != null) setState(() => _salidaCtrl.text = r);
+  }
+
+  /// On Android there is no appendable stream to a SAF path in pure
+  /// Dart, so the checkpoint goes to an app-internal file and is
+  /// exported once to the destination the user picks.
+  Future<void> _exportar(String ruta) async {
+    final f = File(ruta);
+    if (!await f.exists()) return;
+    final bytes = await f.readAsBytes();
+    final destino = await FilePicker.platform.saveFile(
+      dialogTitle: 'Exportar traducción a…',
+      fileName: nombreBase(ruta),
+      bytes: bytes,
+    );
+    if (!mounted) return;
+    setState(() => _estado = destino == null
+        ? 'Exportación cancelada: el checkpoint interno se conserva'
+        : 'Exportado a $destino (${bytes.length} bytes)');
+  }
 
   Future<void> _traducir() async {
     final r = await elegirJsonl();
@@ -32,6 +71,13 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
       return;
     }
     _entrada = r;
+    // Default destination: next to the input, with the target language
+    // suffix. The user can change it below before translating.
+    if (_salidaCtrl.text.trim().isEmpty) {
+      _salidaCtrl.text = Platform.isAndroid
+          ? '${await carpetaSoporte()}/traduccion_${nombreBase(r)}'
+          : conSufijo(r, '_${AjustesApi.instancia.idiomaDestino}');
+    }
     final proveedor = ProveedorOpenAI(cfg);
     final traductor = TraductorDataset(proveedor);
     setState(() {
@@ -55,6 +101,7 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
             ? 'Cancelado: lo hecho quedó guardado'
             : 'Listo: $n filas nuevas en $_salida');
       }
+      if (Platform.isAndroid && mounted) await _exportar(_salida);
     } catch (e) {
       if (mounted) setState(() => _estado = 'ERROR: $e');
     } finally {
@@ -105,6 +152,36 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
           'JSONL Alpaca/Dolly → otro idioma, por tandas, con checkpoint.',
           style: TextStyle(fontSize: 12)),
       const SizedBox(height: 12),
+      Row(children: [
+        Expanded(
+          child: TextField(
+            controller: _salidaCtrl,
+            enabled: !_corriendo,
+            decoration: const InputDecoration(
+                labelText: 'Guardar en (destino)',
+                helperText: 'Checkpoint: reanuda por este archivo',
+                border: OutlineInputBorder(),
+                isDense: true),
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.filledTonal(
+          tooltip: Platform.isAndroid
+              ? 'En Android se exporta al final'
+              : 'Elegir archivo de destino',
+          onPressed: _corriendo || Platform.isAndroid ? null : _elegirSalida,
+          icon: const Icon(Icons.save_alt_rounded),
+        ),
+      ]),
+      if (Platform.isAndroid)
+        const Padding(
+          padding: EdgeInsets.only(top: 4),
+          child: Text(
+              'Android: se traduce al almacenamiento interno de la app de a '
+              'poco (reanuda) y al terminar se exporta al destino que elijas.',
+              style: TextStyle(fontSize: 11)),
+        ),
+      const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
         FilledButton.icon(
           onPressed: _corriendo ? null : _traducir,

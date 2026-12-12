@@ -22,6 +22,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
   final _base = TextEditingController();
   final _modelo = TextEditingController();
   final _nuevaKey = TextEditingController();
+  final _nuevaClavePool = TextEditingController();
   final _hfToken = TextEditingController();
   final _kaggleUser = TextEditingController();
   final _kaggleKey = TextEditingController();
@@ -69,6 +70,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     _base.dispose();
     _modelo.dispose();
     _nuevaKey.dispose();
+    _nuevaClavePool.dispose();
     _hfToken.dispose();
     _kaggleUser.dispose();
     _kaggleKey.dispose();
@@ -88,18 +90,141 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     if (mounted) setState(() => _estado = 'Modelos guardados');
   }
 
+  /// Crea un modelo clonando el actual: mismo proveedor y mismas
+  /// claves. Sólo hay que completar el nombre del modelo.
   void _nuevoModelo() {
+    final b = _sel;
     final p = PerfilModelo(
       id: 'm${DateTime.now().millisecondsSinceEpoch}',
-      nombre: 'Nuevo modelo',
-      baseUrl: 'https://openrouter.ai/api/v1',
+      nombre: b == null ? 'Nuevo modelo' : '${b.nombre} (copia)',
+      baseUrl: b?.baseUrl ?? 'https://openrouter.ai/api/v1',
       modelo: '',
+      apiKeys: b == null ? null : [...b.apiKeys],
+      activa: b?.activa ?? 0,
     );
     setState(() {
       _a.perfiles.add(p);
       _cargarPerfil(p.id);
-      _estado = 'Modelo nuevo creado (tocá Guardar modelos)';
+      _estado = 'Modelo añadido: mismo proveedor y clave que el actual. '
+          'Sólo completá el nombre del modelo.';
     });
+  }
+
+  static String _mask(String v) =>
+      '••••${v.length > 4 ? v.substring(v.length - 4) : v}';
+
+  void _agregarClavePool() {
+    final v = _nuevaClavePool.text.trim();
+    if (v.isEmpty) return;
+    _a.agregarClave(v);
+    setState(() {
+      _nuevaClavePool.clear();
+      _estado = 'Clave guardada. Tocá una clave para crear un modelo con ella.';
+    });
+  }
+
+  /// Crea un modelo nuevo reutilizando una clave guardada, sin
+  /// volver a tipearla: hereda proveedor y clave del modelo actual.
+  void _crearModeloConClave(ClaveApi c) {
+    // El proveedor sale de un modelo que ya usa esta clave (ej. la
+    // clave de OpenCode/Grok): sólo falta escribir el modelo nuevo.
+    var baseUrl = _sel?.baseUrl ?? 'https://openrouter.ai/api/v1';
+    for (final otro in _a.perfiles) {
+      if (otro.apiKeys.contains(c.valor)) {
+        baseUrl = otro.baseUrl;
+        break;
+      }
+    }
+    final p = PerfilModelo(
+      id: 'm${DateTime.now().millisecondsSinceEpoch}',
+      nombre: 'Nuevo modelo',
+      baseUrl: baseUrl,
+      modelo: '',
+      apiKeys: [c.valor],
+    );
+    setState(() {
+      _a.perfiles.add(p);
+      _cargarPerfil(p.id);
+      _estado = 'Modelo añadido a la clave ${_mask(c.valor)}: '
+          'completá el nombre del modelo y Guardar modelos.';
+    });
+  }
+
+  Future<void> _editarClave(ClaveApi c) async {
+    final nombreC = TextEditingController(text: c.nombre);
+    final valorC = TextEditingController(text: c.valor);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Editar clave'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+              controller: nombreC,
+              decoration: const InputDecoration(labelText: 'Nombre (opcional)')),
+          TextField(
+              controller: valorC,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Clave API')),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      setState(() => _a.editarClave(c.id,
+          nombre: nombreC.text, valor: valorC.text));
+    }
+    nombreC.dispose();
+    valorC.dispose();
+  }
+
+  Future<void> _accionesClave(ClaveApi c) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            title: Text(c.nombre.isEmpty ? _mask(c.valor) : c.nombre),
+            subtitle: Text('en ${_a.usosDeClave(c.valor)} modelo(s)'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.add_circle_outline_rounded),
+            title: const Text('Añadir modelo a esta clave'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _crearModeloConClave(c);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.edit_rounded),
+            title: const Text('Editar clave'),
+            onTap: () {
+              Navigator.pop(ctx);
+              _editarClave(c);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline_rounded,
+                color: Colors.redAccent),
+            title: const Text('Borrar clave',
+                style: TextStyle(color: Colors.redAccent)),
+            onTap: () {
+              Navigator.pop(ctx);
+              setState(() {
+                _a.borrarClave(c.id);
+                _estado = 'Clave borrada de todos los modelos';
+              });
+            },
+          ),
+        ]),
+      ),
+    );
   }
 
   void _eliminarModelo() {
@@ -416,6 +541,49 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
                           isDense: true),
                     ),
                     const SizedBox(height: 8),
+                    const Text('Claves guardadas (tocá una):',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    if (_a.clavesGuardadas.isEmpty)
+                      const Text(
+                          'Sin claves guardadas. Agregá una abajo: '
+                          'después le añadís modelos a esa clave.',
+                          style: TextStyle(fontSize: 12))
+                    else
+                      for (final c in _a.clavesGuardadas)
+                        ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.key_rounded, size: 20),
+                          title: Text(
+                              c.nombre.isEmpty
+                                  ? _mask(c.valor)
+                                  : '${c.nombre} · ${_mask(c.valor)}',
+                              style:
+                                  const TextStyle(fontFamily: 'monospace')),
+                          subtitle: Text(
+                              'en ${_a.usosDeClave(c.valor)} modelo(s) — tocá: añadir modelo / editar / borrar'),
+                          trailing:
+                              const Icon(Icons.chevron_right_rounded, size: 20),
+                          onTap: () => _accionesClave(c),
+                        ),
+                    Row(children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _nuevaClavePool,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                              labelText: 'Clave para guardar (ej. OpenRouter)',
+                              border: OutlineInputBorder(),
+                              isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                          onPressed: _agregarClavePool,
+                          child: const Text('Guardar clave')),
+                    ]),
+                    const SizedBox(height: 8),
+                    const Divider(height: 16),
                     const Text('Claves de este modelo:',
                         style: TextStyle(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
@@ -470,7 +638,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
                       OutlinedButton.icon(
                         onPressed: _nuevoModelo,
                         icon: const Icon(Icons.add_rounded),
-                        label: const Text('Nuevo modelo'),
+                        label: const Text('Añadir modelo'),
                       ),
                       TextButton.icon(
                         onPressed:

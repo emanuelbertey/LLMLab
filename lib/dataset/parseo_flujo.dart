@@ -40,7 +40,21 @@ class ParseoFlujo {
       throw const FormatException('el flujo expandido no es un objeto JSON');
     }
     final mapa = m.cast<String, Object?>();
-    if (salida != null) mapa['output'] = salida;
+    if (salida != null) {
+      mapa['output'] = salida;
+      // Cadena de diálogo: el texto del modelo va al último mensaje
+      // del asistente, si el flujo trae `messages`.
+      final mensajes = mapa['messages'];
+      if (mensajes is List) {
+        for (var i = mensajes.length - 1; i >= 0; i--) {
+          final msg = mensajes[i];
+          if (msg is Map && msg['role'] == 'assistant') {
+            msg['content'] = salida;
+            break;
+          }
+        }
+      }
+    }
     return FilaDataset.fromJson(mapa);
   }
 }

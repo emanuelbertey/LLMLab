@@ -48,6 +48,16 @@ class PerfilModelo {
       );
 }
 
+/// Una clave API guardada una sola vez, reutilizable por varios
+/// modelos: se crea/edita/borra acá y los modelos la toman de ahí.
+class ClaveApi {
+  String id;
+  String nombre;
+  String valor;
+
+  ClaveApi({required this.id, required this.valor, this.nombre = ''});
+}
+
 /// Ajustes: perfiles de modelo (con sus claves), HF y Kaggle por
 /// separado. En `ajustes_api.json` (directorio de soporte) lo no
 /// sensible va en claro; las claves van cifradas con [CryptoVault] y
@@ -61,6 +71,7 @@ class AjustesApi {
   AjustesApi._();
 
   List<PerfilModelo> perfiles = [];
+  List<ClaveApi> clavesGuardadas = [];
   String _perfilActivoId = '';
   String hfToken = '';
   String kaggleUser = '';
@@ -103,6 +114,68 @@ class AjustesApi {
       p.apiKeys.add(v);
     } else {
       p.apiKeys[p.activa.clamp(0, p.apiKeys.length - 1)] = v;
+    }
+  }
+
+  // ------------------------------------------------- pool de claves
+
+  String _idClave() => 'k${DateTime.now().microsecondsSinceEpoch}';
+
+  /// Agrega una clave al pool (si ya está ese valor, la devuelve).
+  ClaveApi agregarClave(String valor, {String nombre = ''}) {
+    for (final c in clavesGuardadas) {
+      if (c.valor == valor) return c;
+    }
+    final c = ClaveApi(id: _idClave(), nombre: nombre, valor: valor);
+    clavesGuardadas.add(c);
+    return c;
+  }
+
+  void editarClave(String id, {String? nombre, String? valor}) {
+    final i = clavesGuardadas.indexWhere((c) => c.id == id);
+    if (i < 0) return;
+    final c = clavesGuardadas[i];
+    final vieja = c.valor;
+    if (nombre != null) c.nombre = nombre.trim();
+    if (valor != null && valor.trim().isNotEmpty) {
+      c.valor = valor.trim();
+    }
+    if (c.valor != vieja) {
+      for (final p in perfiles) {
+        for (var j = 0; j < p.apiKeys.length; j++) {
+          if (p.apiKeys[j] == vieja) p.apiKeys[j] = c.valor;
+        }
+        p.apiKeys = p.apiKeys.toSet().toList();
+        if (p.activa >= p.apiKeys.length) {
+          p.activa = p.apiKeys.isEmpty ? 0 : p.apiKeys.length - 1;
+        }
+      }
+    }
+  }
+
+  void borrarClave(String id) {
+    final i = clavesGuardadas.indexWhere((c) => c.id == id);
+    if (i < 0) return;
+    final v = clavesGuardadas.removeAt(i).valor;
+    for (final p in perfiles) {
+      p.apiKeys.removeWhere((k) => k == v);
+      if (p.activa >= p.apiKeys.length) {
+        p.activa = p.apiKeys.isEmpty ? 0 : p.apiKeys.length - 1;
+      }
+    }
+  }
+
+  int usosDeClave(String valor) =>
+      perfiles.where((p) => p.apiKeys.contains(valor)).length;
+
+  void _asegurarPoolDesdePerfiles() {
+    for (final p in perfiles) {
+      for (final v in p.apiKeys) {
+        if (v.isEmpty) continue;
+        if (!clavesGuardadas.any((c) => c.valor == v)) {
+          clavesGuardadas.add(ClaveApi(id: _idClave(), valor: v));
+        }
+      }
     }
   }
 
@@ -161,6 +234,21 @@ class AjustesApi {
           hfToken = '${s['hfToken'] ?? hfToken}';
           kaggleKey = '${s['kaggleKey'] ?? kaggleKey}';
           legacyKey = '${s['apiKey'] ?? legacyKey}';
+          final listaPool = s['clavesGuardadas'];
+          if (listaPool is List) {
+            clavesGuardadas = [];
+            for (final e in listaPool) {
+              if (e is! Map) continue;
+              final em = e.cast<String, Object?>();
+              final valor = '${em['valor'] ?? ''}';
+              if (valor.isEmpty) continue;
+              clavesGuardadas.add(ClaveApi(
+                id: '${em['id'] ?? _idClave()}',
+                nombre: '${em['nombre'] ?? ''}',
+                valor: valor,
+              ));
+            }
+          }
           final listaClaves = s['perfiles'];
           if (listaClaves is List) {
             for (final e in listaClaves) {
@@ -196,6 +284,7 @@ class AjustesApi {
       if (activo.apiKeys.isEmpty && legacyKey.isNotEmpty) {
         activo.apiKeys = [legacyKey];
       }
+      _asegurarPoolDesdePerfiles();
     } catch (e) {
       ultimoAviso = 'Ajustes ilegibles: $e';
     }
@@ -207,6 +296,10 @@ class AjustesApi {
     final activo = perfilActivo;
 
     final secretos = utf8.encode(jsonEncode({
+      'clavesGuardadas': [
+        for (final c in clavesGuardadas)
+          {'id': c.id, 'nombre': c.nombre, 'valor': c.valor}
+      ],
       'perfiles': [
         for (final p in perfiles) {'id': p.id, 'apiKeys': p.apiKeys}
       ],

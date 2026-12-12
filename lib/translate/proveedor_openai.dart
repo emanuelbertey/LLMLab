@@ -18,15 +18,20 @@ class ProveedorOpenAI implements ProveedorChat {
       : _client = client ?? http.Client();
 
   @override
-  Future<String> completar(String prompt, {double temperatura = 0.2}) async {
+  Future<String> completar(String prompt, {double temperatura = 0.2}) =>
+      conversar([
+        {'role': 'user', 'content': prompt}
+      ], temperatura: temperatura);
+
+  @override
+  Future<String> conversar(List<Map<String, Object?>> mensajes,
+      {double temperatura = 0.8}) async {
     if (!config.valido) {
       throw StateError('Faltan baseUrl, modelo o apiKey del proveedor');
     }
     final cuerpo = jsonEncode({
       'model': config.modelo,
-      'messages': [
-        {'role': 'user', 'content': prompt},
-      ],
+      'messages': mensajes,
       'temperature': temperatura,
     });
     final uri = Uri.parse('${config.baseUrl.replaceAll(RegExp(r'/+$'), '')}'

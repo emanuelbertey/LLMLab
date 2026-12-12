@@ -32,9 +32,14 @@ class ConfigProveedor {
       );
 }
 
-/// Proveedor de chat: una sola operación, completar un prompt.
+/// Proveedor de chat: completar un prompt o una conversación.
 abstract class ProveedorChat {
   Future<String> completar(String prompt, {double temperatura = 0.2});
+
+  /// Envía la conversación completa (`[{"role": ..., "content": ...}]`)
+  /// al modelo y devuelve la respuesta del asistente.
+  Future<String> conversar(List<Map<String, Object?>> mensajes,
+      {double temperatura = 0.8});
 
   void cerrar();
 }

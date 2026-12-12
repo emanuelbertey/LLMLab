@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../dataset/filtro.dart';
+import '../../dataset/llmlab_json.dart';
 import '../../dataset/modelo.dart';
 import '../../dataset/rangos_hf.dart';
 import '../../dataset/repositorio.dart';
@@ -68,50 +69,57 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
       return;
     }
     if (!mounted) return;
+    final meta = RepositorioDataset.ultimosMetadatos;
     setState(() {
       _ruta = r;
       _filas = filas;
       _ocupado = false;
-      _estado = '${filas.length} filas · ${nombreBase(r)}';
+      _estado = '${filas.length} filas · ${nombreBase(r)}'
+          '${meta == null ? '' : '\n${meta.descripcion}'}';
     });
   }
-
+  /// Guarda SIEMPRE preguntando el destino: nunca escribe en un archivo
+  /// elegido por la app. Si el destino termina en `.json` se escribe un
+  /// solo documento JSON; si no, JSONL. Los dos llevan metadato llmlab.
   Future<void> _guardar(String sufijo, List<FilaDataset> filas) async {
-    var destino = _ruta == null ? null : conSufijo(_ruta!, sufijo);
-    if (destino == null) {
-      // Filas traídas por rango: sin archivo origen, el destino lo
-      // elige el usuario (nunca se guarda solo).
-      if (Platform.isAndroid) {
-        final texto =
-            '${filas.map((f) => jsonEncode(f.toJson())).join('\n')}\n';
-        final elegida = await FilePicker.platform.saveFile(
-          dialogTitle: 'Guardar JSONL como…',
-          fileName: 'dataset_$sufijo.jsonl',
-          bytes: Uint8List.fromList(utf8.encode(texto)),
-        );
-        if (!mounted) return;
-        setState(() => _estado = elegida == null
-            ? 'Guardado cancelado: nada se escribió'
-            : 'Guardado: ${filas.length} filas en el destino elegido');
-        return;
-      }
+    if (filas.isEmpty) {
+      if (mounted) setState(() => _estado = 'Nada para guardar: 0 filas');
+      return;
+    }
+    final nombre = sufijo.isEmpty ? 'dataset.jsonl' : 'dataset_$sufijo.jsonl';
+    String? destino;
+    if (Platform.isAndroid) {
       destino = await FilePicker.platform.saveFile(
-        dialogTitle: 'Guardar JSONL como…',
-        fileName: 'dataset_$sufijo.jsonl',
+        dialogTitle: 'Guardar como…',
+        fileName: nombre,
+        bytes: Uint8List.fromList(utf8.encode(
+            RepositorioDataset.textoJsonl(filas, origin: 'datasets'))),
       );
-      if (destino == null) {
-        if (mounted) {
-          setState(() => _estado = 'Guardado cancelado: nada se escribió');
+    } else {
+      destino = await FilePicker.platform.saveFile(
+        dialogTitle: 'Guardar como…',
+        fileName: nombre,
+      );
+      if (destino != null) {
+        if (destino.toLowerCase().endsWith('.json')) {
+          await RepositorioDataset.escribirJson(destino, filas,
+              origin: 'datasets');
+        } else {
+          await RepositorioDataset.escribir(destino, filas,
+              origin: 'datasets');
         }
-        return;
       }
     }
-    await RepositorioDataset.escribir(destino, filas);
     if (!mounted) return;
     setState(() {
+      if (destino == null) {
+        _estado = 'Guardado cancelado: nada se escribió';
+        return;
+      }
       _ruta = destino;
       _filas = filas;
-      _estado = 'Guardado $destino (${filas.length} filas)';
+      _estado = 'Guardado ${filas.length} filas'
+          '${Platform.isAndroid ? '' : ' → $destino'}';
     });
   }
 
@@ -145,13 +153,16 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
         },
       );
       if (!mounted) return;
+      final meta = LlmLabJson.fromRows([for (final f in r.filas) f.toJson()])
+          .copyWith(origin: 'range', generator: '${_rDataset.text} · bloque $bloque');
       setState(() {
         _ruta = null;
         _filas = r.filas;
         _ocupado = false;
         _estado = 'Bloque $bloque: ${r.filas.length} filas · '
             '${(r.bytes / 1048576).toStringAsFixed(2)} MB'
-            '${r.agotado ? ' (fin del dataset)' : ''} · en memoria, sin guardar';
+            '${r.agotado ? ' (fin del dataset)' : ''} · en memoria, sin guardar'
+            '\n${meta.descripcion}';
       });
     } catch (e) {
       if (mounted) {
@@ -308,6 +319,13 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
           label: const Text('Quitar vacías/duplicadas'),
         ),
         OutlinedButton.icon(
+          onPressed: _filas.isEmpty || _ocupado
+              ? null
+              : () => _guardar('', _filas),
+          icon: const Icon(Icons.save_alt_rounded),
+          label: const Text('Guardar como…'),
+        ),
+        OutlinedButton.icon(
           onPressed: _filas.isEmpty || _ocupado ? null : _contaminacion,
           icon: const Icon(Icons.filter_alt_off_rounded),
           label: const Text('Filtrar contaminación'),
@@ -333,11 +351,22 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
       for (final f in _filas.take(20))
         ListTile(
           dense: true,
+          leading: f.isChat
+              ? const Icon(Icons.chat_bubble_outline_rounded, size: 18)
+              : null,
           title: Text(
-              f.instruccion.isEmpty ? f.salida : f.instruccion,
+              f.isChat
+                  ? '${f.messages.length} mensajes · '
+                      '${f.messages.map((m) => m['role']).join(' → ')}'
+                  : f.instruccion.isEmpty
+                      ? f.salida
+                      : f.instruccion,
               maxLines: 1,
               overflow: TextOverflow.ellipsis),
-          subtitle: Text(f.salida, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: Text(
+              f.isChat ? f.messageFrom('assistant') : f.salida,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis),
         ),
     ]);
   }

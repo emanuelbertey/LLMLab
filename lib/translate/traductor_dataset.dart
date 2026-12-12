@@ -53,20 +53,56 @@ class TraductorDataset {
     var nuevas = 0;
     for (var i = hechas; i < filas.length; i++) {
       if (cancelado?.call() ?? false) break;
-      final trad = await _traducirFila(filas[i], Prompts.traduccion, 'es');
-      await RepositorioDataset.agregar(rutaSalida, [trad]);
-      nuevas++;
+      try {
+        final trad = await _traducirFila(filas[i], Prompts.traduccion, 'es');
+        // Append as it goes: each row is written to disk before the next.
+        await RepositorioDataset.agregar(rutaSalida, [trad],
+            origin: 'translation', generator: 'model');
+        nuevas++;
+      } catch (e) {
+        // A failed row does not lose the rest: it stops and keeps what
+        // was already saved (the checkpoint resumes from here).
+        progreso?.call(ProgresoTraduccion(
+            hechas: i, total: filas.length, mensaje: 'ERROR fila $i: $e'));
+        break;
+      }
       progreso?.call(
           ProgresoTraduccion(hechas: i + 1, total: filas.length));
     }
     return nuevas;
   }
 
+  /// Translates one row. For a conversation (`messages`) only the content
+  /// of each message is translated: the `role` (user/assistant/system) is
+  /// kept as is.
   Future<FilaDataset> _traducirFila(
     FilaDataset fila,
     String plantilla,
     String idioma,
   ) async {
+    if (fila.isChat) {
+      final mensajes = <Map<String, Object?>>[];
+      for (final m in fila.messages) {
+        final role = '${m['role'] ?? 'user'}';
+        final contenido = '${m['content'] ?? ''}';
+        // Roles are never translated; only the prompt text and the answer.
+        if (contenido.trim().isEmpty) {
+          mensajes.add({'role': role, 'content': contenido});
+          continue;
+        }
+        final traducido = await _traducirTexto(contenido, plantilla);
+        mensajes.add({'role': role, 'content': traducido});
+      }
+      return FilaDataset(
+        instruccion: fila.instruccion.isEmpty
+            ? ''
+            : await _traducirTexto(fila.instruccion, plantilla),
+        entrada: fila.entrada,
+        salida: fila.salida,
+        idioma: idioma,
+        extra: {...fila.extra, 'messages': mensajes},
+      );
+    }
     final origen = {
       'instruction': fila.instruccion,
       'input': fila.entrada,
@@ -83,6 +119,21 @@ class TraductorDataset {
       idioma: idioma,
       extra: fila.extra,
     );
+  }
+
+  /// Translates a single piece of text (one message) and returns only the
+  /// text, without formatting: it asks for one-key JSON to extract it safely.
+  Future<String> _traducirTexto(String texto, String plantilla) async {
+    final respuesta = await proveedor.completar(
+      plantilla.replaceFirst('{json}', jsonEncode({'texto': texto})),
+    );
+    try {
+      final m = extraerJson(respuesta);
+      final t = m['texto'] ?? m['text'] ?? m['output'];
+      if (t != null) return '$t';
+    } catch (_) {}
+    // If the model did not return JSON, use the text as is.
+    return respuesta.trim();
   }
 
   /// Toma N muestras ya traducidas, las vuelve al inglés y mide la
