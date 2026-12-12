@@ -54,13 +54,13 @@ class _Seccion {
 }
 
 final _secciones = <_Seccion>[
-  const _Seccion('Datasets', Icons.storage_rounded, DatasetsPantalla()),
-  const _Seccion('Traducir', Icons.language_rounded, TraducirPantalla()),
+  const _Seccion('Datasets', Icons.storage_outlined, DatasetsPantalla()),
+  const _Seccion('Traducir', Icons.language_outlined, TraducirPantalla()),
   const _Seccion('Generar', Icons.auto_awesome_rounded, GenerarPantalla()),
-  const _Seccion('Validar', Icons.checklist_rounded, ValidarPantalla()),
-  const _Seccion('Colab', Icons.extension_rounded, ColabPantalla()),
+  const _Seccion('Validar', Icons.checklist_outlined, ValidarPantalla()),
+  const _Seccion('Colab', Icons.extension_outlined, ColabPantalla()),
   const _Seccion('Kaggle', Icons.science_rounded, KagglePantalla()),
-  const _Seccion('Ajustes', Icons.settings_rounded, AjustesPantalla()),
+  const _Seccion('Ajustes', Icons.settings_outlined, AjustesPantalla()),
 ];
 
 class Shell extends StatefulWidget {
@@ -86,7 +86,12 @@ class _ShellState extends State<Shell> {
         body: Row(children: [
           Container(
             width: 96,
-            color: cs.surfaceContainerLowest,
+            margin: const EdgeInsets.fromLTRB(8, 8, 0, 8),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: cs.outlineVariant),
+            ),
             child: Column(children: [
               const SizedBox(height: 16),
               ClipRRect(
@@ -106,23 +111,40 @@ class _ShellState extends State<Shell> {
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(vertical: 9),
                       decoration: BoxDecoration(
-                        color: i == _indice
-                            ? cs.primaryContainer
-                            : Colors.transparent,
+                        gradient: i == _indice
+                            ? const LinearGradient(colors: [
+                                Color(0xFF2B5CFF),
+                                Color(0xFF1B3FA0)
+                              ])
+                            : null,
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Column(children: [
-                        Icon(_secciones[i].icono,
-                            size: 26,
-                            color: i == _indice
-                                ? cs.onPrimaryContainer
-                                : cs.onSurfaceVariant),
+                        if (_secciones[i].titulo == 'Kaggle')
+                          Container(
+                            width: 26, height: 26,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF20BEFF),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text('K',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold)),
+                          )
+                        else
+                          Icon(_secciones[i].icono,
+                              size: 26,
+                              color: i == _indice
+                                  ? Colors.white
+                                  : cs.onSurfaceVariant),
                         const SizedBox(height: 4),
                         Text(_secciones[i].titulo,
                             style: TextStyle(
                                 fontSize: 12,
                                 color: i == _indice
-                                    ? cs.onPrimaryContainer
+                                    ? Colors.white
                                     : cs.onSurfaceVariant)),
                       ]),
                     ),
@@ -130,7 +152,6 @@ class _ShellState extends State<Shell> {
                 ),
             ]),
           ),
-          const VerticalDivider(width: 1),
           Expanded(child: cuerpo),
         ]),
       );

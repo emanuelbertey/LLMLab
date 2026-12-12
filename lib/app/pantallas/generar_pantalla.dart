@@ -86,9 +86,15 @@ class _GenerarPantallaState extends State<GenerarPantalla>
   ];
   // Chat sintético: una conversación por fila, guardada tal cual.
   final List<_BloqueDialogo> _chat = [
-    _BloqueDialogo('system', 'Sos un asistente útil.'),
-    _BloqueDialogo('user', ''),
-    _BloqueDialogo('assistant', ''),
+    _BloqueDialogo('system',
+        'Eres un asistente experto en generación de datos sintéticos. '
+        'Devuelve siempre JSON válido y consistente con la {premisa}.'),
+    _BloqueDialogo('user',
+        'Genera una premisa realista para: {premisa}. Debe ser clara, '
+        'específica y alineada al contexto solicitado.'),
+    _BloqueDialogo('assistant',
+        'Devuelve la {salida} en formato JSON, siguiendo el esquema '
+        'definido. Sé conciso y preciso.'),
   ];
   bool _guardandoChat = false;
   bool _enviando = false;
@@ -585,20 +591,20 @@ class _GenerarPantallaState extends State<GenerarPantalla>
     final bloqueado = _guardandoChat || _enviando;
     return LayoutBuilder(builder: (context, c) {
       if (c.maxWidth >= 900) {
-        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: _chatColumnaBloques(bloqueado),
-            ),
-          ),
-          const VerticalDivider(width: 1),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: _chatColumnaJson(bloqueado),
-            ),
-          ),
+        Widget panel(List<Widget> hijos) => Container(
+              margin: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant),
+              ),
+              child: ListView(
+                  padding: const EdgeInsets.all(16), children: hijos),
+            );
+        return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: panel(_chatColumnaBloques(bloqueado))),
+          Expanded(child: panel(_chatColumnaJson(bloqueado))),
         ]);
       }
       return ListView(padding: const EdgeInsets.all(16), children: [
@@ -648,7 +654,11 @@ class _GenerarPantallaState extends State<GenerarPantalla>
         const Text('Soporta: system · user · assistant · tool',
             style: TextStyle(fontSize: 11)),
         const Divider(height: 24),
-        ..._chatControles(bloqueado),
+        ExpansionTile(
+          title: const Text('Modelo e instrucciones'),
+          tilePadding: EdgeInsets.zero,
+          children: _chatControles(bloqueado),
+        ),
       ];
 
   Widget _chatBloqueCard(int i, bool bloqueado) {
