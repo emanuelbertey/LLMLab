@@ -55,7 +55,7 @@ class _KagglePantallaState extends State<KagglePantalla> {
   }
   bool _esModelo = false;
   bool _ocupado = false;
-  String _estado = 'Validá la cuenta y subí o bajá archivos';
+  String _estado = 'Subí o bajá archivos, o enviá un kernel';
 
   KaggleCuenta? get _cuenta {
     final a = AjustesApi.instancia;
@@ -70,29 +70,6 @@ class _KagglePantallaState extends State<KagglePantalla> {
     _archivoRemoto.dispose();
     _kernelSlug.dispose();
     super.dispose();
-  }
-
-  Future<void> _validar() async {
-    final cuenta = _cuenta;
-    if (cuenta == null) {
-      setState(() => _estado = 'Cargá usuario y key de Kaggle en Ajustes');
-      return;
-    }
-    final k = KaggleService();
-    setState(() => _ocupado = true);
-    try {
-      await k.validar(cuenta);
-      final usado = await k.espacioUsado(cuenta);
-      if (mounted) {
-        setState(() => _estado = 'Cuenta OK · datasets '
-            '${_gb(usado.datasets)} · modelos ${_gb(usado.modelos)}');
-      }
-    } catch (e) {
-      if (mounted) setState(() => _estado = 'ERROR: $e');
-    } finally {
-      k.cerrar();
-      if (mounted) setState(() => _ocupado = false);
-    }
   }
 
   Future<void> _subir() async {
@@ -156,8 +133,6 @@ class _KagglePantallaState extends State<KagglePantalla> {
       if (mounted) setState(() => _ocupado = false);
     }
   }
-
-  String _gb(int bytes) => '${(bytes / 1e9).toStringAsFixed(1)} GB';
 
   // ---------------------------------------------------------- kernel
 
@@ -333,37 +308,47 @@ class _KagglePantallaState extends State<KagglePantalla> {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('Kaggle',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 4),
-      const Text(
-          'Subí y bajá datasets/modelos, y enviá kernels. '
-          'La cuenta de Kaggle se carga en Ajustes.',
-          style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 16),
-      const Text('1 · Cuenta',
-          style: TextStyle(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 4),
-      const Text('Usuario y clave/KGAT viven en Ajustes. Validá que la cuenta responde:',
-          style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(
-        onPressed: _ocupado ? null : _validar,
-        icon: const Icon(Icons.verified_user_rounded),
-        label: const Text('Validar cuenta'),
-      ),
-      if (_ocupado) ...[
-        const SizedBox(height: 8),
-        const LinearProgressIndicator(),
-      ],
-      const SizedBox(height: 4),
-      Text(_estado, style: const TextStyle(fontSize: 12)),
-      const Divider(height: 24),
-      const Text('2 · Subir dataset o modelo',
-          style: TextStyle(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 8),
-      Row(children: [
+    final hayCuenta = _cuenta != null;
+    return DefaultTabController(
+      length: 3,
+      initialIndex: 2, // Kernel primero a la vista
+      child: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Kaggle',
+                    style:
+                        TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                const Text(
+                    'Subí y bajá datasets/modelos, y enviá kernels.',
+                    style: TextStyle(fontSize: 12)),
+                if (!hayCuenta) ...[
+                  const SizedBox(height: 4),
+                  const Text(
+                      'Sin cuenta cargada: completá usuario/token en Ajustes → Kaggle.',
+                      style: TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.w700)),
+                ],
+                if (_ocupado) ...[
+                  const SizedBox(height: 8),
+                  const LinearProgressIndicator(),
+                ],
+                const SizedBox(height: 4),
+                Text(_estado, style: const TextStyle(fontSize: 12)),
+              ]),
+        ),
+        const TabBar(tabs: [
+          Tab(icon: Icon(Icons.upload_rounded), text: 'Subir'),
+          Tab(icon: Icon(Icons.download_rounded), text: 'Bajar'),
+          Tab(icon: Icon(Icons.terminal_rounded), text: 'Kernel'),
+        ]),
+        Expanded(
+          child: TabBarView(children: [
+            ListView(padding: const EdgeInsets.all(16), children: [
+              Row(children: [
         Expanded(
           child: TextField(
             controller: _titulo,
@@ -392,11 +377,12 @@ class _KagglePantallaState extends State<KagglePantalla> {
           label: Text(_esModelo ? 'Subir modelo' : 'Subir dataset'),
         ),
       ]),
-      const Divider(height: 24),
-      const Text('3 · Bajar un archivo de un dataset',
-          style: TextStyle(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 8),
-      Row(children: [
+      ]),
+      ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('Bajar un archivo de un dataset',
+            style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        Row(children: [
         Expanded(
           child: TextField(
             controller: _slug,
@@ -423,14 +409,12 @@ class _KagglePantallaState extends State<KagglePantalla> {
         icon: const Icon(Icons.download_rounded),
         label: const Text('Bajar archivo'),
       ),
-      const Divider(height: 24),
-      const Text('4 · Kernel',
-          style: TextStyle(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 4),
-      const Text('Script y cuaderno van por separado: elegí el tipo, '
-          'el archivo o un ejemplo de ese tipo, y ejecutá.',
-          style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 8),
+      ]),
+      ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('Script y cuaderno van por separado: elegí el tipo, '
+            'el archivo o un ejemplo de ese tipo, y ejecutá.',
+            style: TextStyle(fontSize: 12)),
+        const SizedBox(height: 8),
       TextField(
         controller: _kernelSlug,
         decoration: const InputDecoration(
@@ -589,7 +573,8 @@ class _KagglePantallaState extends State<KagglePantalla> {
             ),
           ),
         ),
-      ],
-    ]);
+      ]]),
+    ])),
+  ]));
   }
 }

@@ -19,8 +19,11 @@ class KaggleCuenta {
 
   const KaggleCuenta({required this.user, required this.key});
 
-  bool get completa => user.trim().isNotEmpty && key.trim().isNotEmpty;
   bool get esTokenNuevo => key.startsWith('KGAT');
+  // Token nuevo: alcanza con la clave. Legacy: usuario + clave.
+  bool get completa => esTokenNuevo
+      ? key.trim().isNotEmpty
+      : user.trim().isNotEmpty && key.trim().isNotEmpty;
 
   String get auth => esTokenNuevo
       ? 'Bearer $key'

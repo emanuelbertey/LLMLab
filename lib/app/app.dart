@@ -29,16 +29,15 @@ class LlmLabApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: Settings.instance,
       builder: (context, _) {
-        final esquema = ColorScheme.fromSeed(seedColor: const Color(0xFF4F8CFF));
+        final claro = ColorScheme.fromSeed(
+            seedColor: const Color(0xFF4F8CFF), brightness: Brightness.light);
+        final oscuro = ColorScheme.fromSeed(
+            seedColor: const Color(0xFF4F8CFF), brightness: Brightness.dark);
         return MaterialApp(
           title: 'lmmlab',
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(useMaterial3: true, colorScheme: esquema),
-          darkTheme: ThemeData(
-            useMaterial3: true,
-            colorScheme: esquema.copyWith(brightness: Brightness.dark),
-            brightness: Brightness.dark,
-          ),
+          theme: ThemeData(useMaterial3: true, colorScheme: claro),
+          darkTheme: ThemeData(useMaterial3: true, colorScheme: oscuro),
           themeMode: _modo,
           home: const Shell(),
         );
