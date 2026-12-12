@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../dataset/ejemplos_generacion.dart';
 import '../../dataset/generador.dart';
@@ -157,7 +158,8 @@ class _GenerarPantallaState extends State<GenerarPantalla>
   /// Modo parseo JSON: variables de la entrada, cruzadas con las
   /// listas si las hay; cada fila sale de expandir el flujo.
   /// Con modelo, el prompt se expande igual y su texto pisa el output.
-  Future<List<FilaDataset>> _filasDesdeFlujo(ProveedorOpenAI? proveedor) async {
+  Future<List<FilaDataset>> _filasDesdeFlujo(ProveedorOpenAI? proveedor,
+      {bool usarApi = false}) async {
     final entrada = ParseoFlujo.parsearEntrada(_entradaJson.text);
     final flujo = _flujoJson.text.trim();
     if (flujo.isEmpty) throw const FormatException('flujo JSON vacío');
@@ -176,7 +178,7 @@ class _GenerarPantallaState extends State<GenerarPantalla>
       return vars;
     }
 
-    if (_usarModelo) {
+    if (usarApi) {
       final out = <FilaDataset>[];
       for (var i = 0; i < _cantidad; i++) {
         final vars = varsPara(
@@ -247,17 +249,20 @@ class _GenerarPantallaState extends State<GenerarPantalla>
     });
   }
 
-  Future<void> _generar() async {
+  /// Generates rows. With [conApi] (the separate button) it always goes
+  /// through the model, even if the "Usar modelo (API)" switch is off.
+  Future<void> _generar({bool conApi = false}) async {
+    final usarApi = _usarModelo || conApi;
     if (!_parseoJson && _instruccion.text.trim().isEmpty) {
       setState(() => _estado = 'La plantilla de instrucción está vacía');
       return;
     }
-    if (!_parseoJson && _usarModelo && _prompt.text.trim().isEmpty) {
+    if (usarApi && !_parseoJson && _prompt.text.trim().isEmpty) {
       setState(() => _estado = 'El prompt está vacío');
       return;
     }
     ProveedorOpenAI? proveedor;
-    if (_usarModelo) {
+    if (usarApi) {
       final cfg = AjustesApi.instancia.proveedor;
       if (!cfg.valido) {
         setState(() => _estado = 'Configurá endpoint, modelo y API key en Ajustes');
@@ -276,8 +281,8 @@ class _GenerarPantallaState extends State<GenerarPantalla>
     });
     try {
       final filas = _parseoJson
-          ? await _filasDesdeFlujo(proveedor)
-          : _usarModelo
+          ? await _filasDesdeFlujo(proveedor, usarApi: usarApi)
+          : usarApi
           ? await gen.conModelo(
               cantidad: _cantidad,
               listaPremisas: premisas,
@@ -504,14 +509,15 @@ class _GenerarPantallaState extends State<GenerarPantalla>
         if (b.texto.text.trim().isNotEmpty)
           {'role': b.role, 'content': b.texto.text},
     ];
+    final cfg = AjustesApi.instancia.proveedor;
+    if (!cfg.valido) {
+      // No model configured: generate locally from the block templates.
+      _generarChatPlantillas();
+      return;
+    }
     if (!mensajes.any((m) => m['role'] == 'user')) {
       setState(() => _estado =
           'La indicación necesita al menos un mensaje "user" con contenido');
-      return;
-    }
-    final cfg = AjustesApi.instancia.proveedor;
-    if (!cfg.valido) {
-      setState(() => _estado = 'Configurá endpoint, modelo y API key en Ajustes');
       return;
     }
     final reglas = _lineas(_reglas.text);
@@ -575,91 +581,168 @@ class _GenerarPantallaState extends State<GenerarPantalla>
 
   Widget _tabChat() {
     final bloqueado = _guardandoChat || _enviando;
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      const Text(
-          'Flujo: escribí la indicación (mensajes), poné reglas, y el modelo '
-          'genera N respuestas. Cada una se comprueba contra tus reglas; sólo '
-          'las que cumplen quedan en Vista previa para guardar.',
-          style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 12),
-      const Text('Indicación (lo que le pedís al modelo)',
-          style: TextStyle(fontWeight: FontWeight.bold)),
-      const SizedBox(height: 8),
-      for (var i = 0; i < _chat.length; i++) ...[
-        Row(children: [
-          SizedBox(
-            width: 110,
-            child: DropdownButton<String>(
-              value: _chat[i].role,
-              isExpanded: true,
-              items: [
-                for (final r in ['system', 'user', 'assistant'])
-                  DropdownMenuItem(value: r, child: Text(r)),
-              ],
-              onChanged: bloqueado
+    return LayoutBuilder(builder: (context, c) {
+      if (c.maxWidth >= 900) {
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: _chatColumnaBloques(bloqueado),
+            ),
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: _chatColumnaJson(bloqueado),
+            ),
+          ),
+        ]);
+      }
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        ..._chatColumnaBloques(bloqueado),
+        const Divider(height: 32),
+        ..._chatColumnaJson(bloqueado),
+      ]);
+    });
+  }
+
+  List<Widget> _chatColumnaBloques(bool bloqueado) => [
+        const Text('Cadena de diálogo por bloques',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        const Text(
+            'Cada bloque es un mensaje con rol y contenido. Usá {variables} '
+            'para parametrizar.',
+            style: TextStyle(fontSize: 12)),
+        const SizedBox(height: 12),
+        for (var i = 0; i < _chat.length; i++) _chatBloqueCard(i, bloqueado),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: bloqueado
+              ? null
+              : () => setState(() => _chat.add(_BloqueDialogo('user', ''))),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Agregar bloque'),
+        ),
+        const SizedBox(height: 4),
+        const Text('Soporta: system · user · assistant · tool',
+            style: TextStyle(fontSize: 11)),
+        const Divider(height: 24),
+        ..._chatControles(bloqueado),
+      ];
+
+  Widget _chatBloqueCard(int i, bool bloqueado) {
+    final b = _chat[i];
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            SizedBox(
+              width: 120,
+              child: DropdownButton<String>(
+                value: b.role,
+                isExpanded: true,
+                items: [
+                  for (final r in ['system', 'user', 'assistant', 'tool'])
+                    DropdownMenuItem(value: r, child: Text(r)),
+                ],
+                onChanged: bloqueado
+                    ? null
+                    : (v) {
+                        if (v != null) setState(() => b.role = v);
+                      },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text('Bloque ${i + 1}',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+            const Spacer(),
+            IconButton(
+              tooltip: 'Subir',
+              icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+              onPressed:
+                  bloqueado || i == 0 ? null : () => _moverBloque(i, -1),
+            ),
+            IconButton(
+              tooltip: 'Bajar',
+              icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+              onPressed: bloqueado || i == _chat.length - 1
                   ? null
-                  : (v) {
-                      if (v != null) setState(() => _chat[i].role = v);
+                  : () => _moverBloque(i, 1),
+            ),
+            IconButton(
+              tooltip: 'Duplicar',
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              onPressed: bloqueado ? null : () => _duplicarBloque(i),
+            ),
+            IconButton(
+              tooltip: 'Quitar',
+              icon: const Icon(Icons.delete_outline_rounded, size: 18),
+              onPressed: bloqueado || _chat.length <= 1
+                  ? null
+                  : () {
+                      final b = _chat.removeAt(i);
+                      b.dispose();
+                      setState(() {});
                     },
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: _chat[i].texto,
-              enabled: !bloqueado,
-              onChanged: (_) => setState(() {}),
-              minLines: 1,
-              maxLines: 6,
-              decoration: const InputDecoration(
-                  labelText: 'contenido del mensaje',
-                  border: OutlineInputBorder(),
-                  isDense: true),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Quitar mensaje',
-            icon: const Icon(Icons.delete_outline_rounded, size: 20),
-            onPressed: bloqueado || _chat.length <= 1
-                ? null
-                : () {
-                    final b = _chat.removeAt(i);
-                    b.dispose();
-                    setState(() {});
-                  },
+          ]),
+          TextField(
+            controller: b.texto,
+            enabled: !bloqueado,
+            onChanged: (_) => setState(() {}),
+            minLines: 1,
+            maxLines: 6,
+            decoration: const InputDecoration(
+                labelText: 'Contenido (con variables)',
+                border: OutlineInputBorder(),
+                isDense: true),
           ),
         ]),
-        if (i < _chat.length - 1) const Center(child: Icon(Icons.add, size: 16)),
-      ],
-      FilledButton.tonalIcon(
-        onPressed: bloqueado
-            ? null
-            : () => setState(() => _chat.add(_BloqueDialogo('user', ''))),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Agregar mensaje (+)'),
       ),
-      const Divider(height: 24),
-      const Text('Pedido manual (prompt propio)',
-          style: TextStyle(fontWeight: FontWeight.bold)),
-      const SizedBox(height: 4),
-      const Text(
-          'Se manda antes de la conversación. Ej.: tono, calma, modo de '
-          'respuesta, idioma, qué evitar.',
-          style: TextStyle(fontSize: 11)),
-      const SizedBox(height: 8),
-      _campo('Instrucciones propias para el modelo', _promptPropio,
-          minLineas: 2, maxLineas: null),
-      const Text('Reglas que debe cumplir cada respuesta',
-          style: TextStyle(fontWeight: FontWeight.bold)),
-      const SizedBox(height: 4),
-      const Text(
-          'Una por línea. Ej.: contiene: hola · no contiene: markdown · '
-          'empieza: «Claro» · min: 20 · max: 500 · regex: \\bhola\\b',
-          style: TextStyle(fontSize: 11)),
-      const SizedBox(height: 8),
-      _campo('Reglas (una por línea)', _reglas, minLineas: 2, maxLineas: null),
+    );
+  }
+
+  List<Widget> _chatControles(bool bloqueado) {
+    final perfiles = AjustesApi.instancia.perfiles;
+    final activo = AjustesApi.instancia.perfilActivo;
+    return [
       Row(children: [
-        const Text('Cantidad a generar: '),
+        const Text('Modelo: ', style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: DropdownButton<String>(
+            value: perfiles.any((p) => p.id == activo.id) ? activo.id : null,
+            isExpanded: true,
+            hint: const Text('Sin modelo (genera con plantillas)'),
+            items: [
+              for (final p in perfiles)
+                DropdownMenuItem(
+                    value: p.id, child: Text('${p.nombre} · ${p.modelo}')),
+            ],
+            onChanged: bloqueado
+                ? null
+                : (v) {
+                    if (v == null) return;
+                    setState(() => AjustesApi.instancia.perfilActivoId = v);
+                  },
+          ),
+        ),
+      ]),
+      const SizedBox(height: 8),
+      _campo('Instrucciones propias (tono, calma, modo…)', _promptPropio,
+          minLineas: 2, maxLineas: null),
+      _campo('Reglas que debe cumplir cada respuesta (una por línea)', _reglas,
+          minLineas: 2,
+          maxLineas: null,
+          ayuda:
+              'contiene: … · no contiene: … · empieza: … · min: N · max: N · regex: …'),
+      Row(children: [
+        const Text('Cantidad: '),
         Expanded(
           child: Slider(
             value: _conta.toDouble(),
@@ -673,47 +756,203 @@ class _GenerarPantallaState extends State<GenerarPantalla>
         ),
         Text('$_conta'),
       ]),
-      const SizedBox(height: 4),
-      FilledButton.icon(
-        onPressed: bloqueado ? null : _generarConIa,
-        icon: const Icon(Icons.smart_toy_rounded),
-        label: Text(_enviando
-            ? 'Generando…'
-            : 'Generar $_conta con IA y comprobar reglas'),
-      ),
       if (_enviando) ...[
         const SizedBox(height: 8),
         const LinearProgressIndicator(),
       ],
-      const Divider(height: 24),
-      const Text('JSON de la indicación actual:',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-      const SizedBox(height: 4),
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: SelectableText(
-            const JsonEncoder.withIndent('  ').convert(_filaChat().toJson()),
-            style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
-      ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
+        FilledButton.icon(
+          onPressed: bloqueado ? null : _generarConIa,
+          icon: const Icon(Icons.auto_awesome_rounded),
+          label: Text(_enviando ? 'Generando…' : 'Generar ahora'),
+        ),
         OutlinedButton.icon(
           onPressed: bloqueado ? null : _guardarChat,
           icon: const Icon(Icons.save_alt_rounded),
-          label: const Text('Guardar indicación…'),
+          label: const Text('Guardar…'),
         ),
         OutlinedButton.icon(
           onPressed: bloqueado ? null : _abrirChat,
           icon: const Icon(Icons.folder_open_rounded),
-          label: const Text('Abrir chat…'),
+          label: const Text('Abrir…'),
         ),
       ]),
-    ]);
+    ];
+  }
+
+  List<Widget> _chatColumnaJson(bool bloqueado) {
+    final texto = _chatJsonTexto();
+    final valido = _jsonValido(texto);
+    final tokens = (texto.length / 4).round();
+    final mensajes =
+        _chat.where((b) => b.texto.text.trim().isNotEmpty).length;
+    return [
+      Row(children: [
+        const Expanded(
+          child: Text('JSON encadenado resultante',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        ),
+        Chip(
+          avatar: Icon(
+              valido ? Icons.check_circle_rounded : Icons.error_rounded,
+              size: 16,
+              color: valido ? Colors.green : Colors.red),
+          label: Text(valido ? 'JSON válido' : 'JSON inválido'),
+        ),
+        const SizedBox(width: 4),
+        const Chip(label: Text('En vivo')),
+      ]),
+      const SizedBox(height: 8),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: SelectableText(texto,
+            style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
+      ),
+      const SizedBox(height: 8),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Wrap(spacing: 24, runSpacing: 8, children: [
+            Text('Validación: ${valido ? 'Correcta' : 'Con errores'}'),
+            Text('$mensajes mensajes · ~$tokens tokens'),
+            const Text('Formato: JSON · UTF-8'),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => _copiarJson(texto),
+            icon: const Icon(Icons.copy_rounded),
+            label: const Text('Copiar JSON'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: bloqueado ? null : _descargarChatJson,
+            icon: const Icon(Icons.download_rounded),
+            label: const Text('Descargar .json'),
+          ),
+        ),
+      ]),
+    ];
+  }
+
+  String _chatJsonTexto() => const JsonEncoder.withIndent('  ').convert({
+        'messages': [
+          for (final b in _chat)
+            if (b.texto.text.trim().isNotEmpty)
+              {'role': b.role, 'content': b.texto.text},
+        ],
+      });
+
+  bool _jsonValido(String texto) {
+    try {
+      jsonDecode(texto);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _copiarJson(String texto) async {
+    await Clipboard.setData(ClipboardData(text: texto));
+    if (mounted) setState(() => _estado = 'JSON copiado');
+  }
+
+  Future<void> _descargarChatJson() async {
+    final fila = _filaChat();
+    if (fila.messages.isEmpty) {
+      setState(() => _estado = 'Chat vacío: escribí al menos un mensaje');
+      return;
+    }
+    final texto = const JsonEncoder.withIndent('  ').convert(fila.toJson());
+    String? ruta;
+    if (Platform.isAndroid) {
+      ruta = await FilePicker.platform.saveFile(
+        dialogTitle: 'Guardar JSON como…',
+        fileName: 'chat.json',
+        bytes: Uint8List.fromList(utf8.encode(texto)),
+      );
+    } else {
+      ruta = await FilePicker.platform.saveFile(
+        dialogTitle: 'Guardar JSON como…',
+        fileName: 'chat.json',
+      );
+      if (ruta != null) await File(ruta).writeAsString(texto);
+    }
+    if (!mounted) return;
+    setState(() => _estado = ruta == null
+        ? 'Guardado cancelado: no se escribió nada.'
+        : 'JSON guardado${Platform.isAndroid ? '' : ' → $ruta'}');
+  }
+
+  void _moverBloque(int i, int delta) {
+    final j = i + delta;
+    if (j < 0 || j >= _chat.length) return;
+    setState(() {
+      final b = _chat.removeAt(i);
+      _chat.insert(j, b);
+    });
+  }
+
+  void _duplicarBloque(int i) {
+    final b = _chat[i];
+    setState(() => _chat.insert(i + 1, _BloqueDialogo(b.role, b.texto.text)));
+  }
+
+  /// Without API: expands the block templates with the lists
+  /// (premisa/personaje/lugar) to build conversations locally.
+  void _generarChatPlantillas() {
+    final premisas = _lineas(_premisas.text);
+    final pers = _lineas(_personajes.text);
+    final lugs = _lineas(_lugares.text);
+    final ps = premisas.isEmpty ? <String?>[null] : premisas;
+    final pe = pers.isEmpty ? <String?>[null] : pers;
+    final lu = lugs.isEmpty ? <String?>[null] : lugs;
+    final combos = <({String? premisa, String? personaje, String? lugar})>[];
+    for (final l in lu) {
+      for (final p in pe) {
+        for (final s in ps) {
+          combos.add((premisa: s, personaje: p, lugar: l));
+        }
+      }
+    }
+    final out = <FilaDataset>[];
+    for (var i = 0; i < combos.length && i < _conta; i++) {
+      final c = combos[i];
+      final vars = <String, Object?>{
+        'premisa': c.premisa ?? '',
+        'personaje': c.personaje ?? '',
+        'lugar': c.lugar ?? '',
+        'i': i,
+        'largas': 150,
+      };
+      final mensajes = [
+        for (final b in _chat)
+          if (b.texto.text.trim().isNotEmpty)
+            {
+              'role': b.role,
+              'content': ParseoFlujo.expandir(b.texto.text, vars),
+            },
+      ];
+      out.add(FilaDataset(
+          instruccion: '', salida: '', extra: {'messages': mensajes}));
+    }
+    setState(() {
+      _generadas = [..._generadas, ...out];
+      _estado = 'Generadas ${out.length} con plantillas (sin API). '
+          'Están en Vista previa para guardar.';
+    });
+    _tabs.animateTo(3);
   }
 
   Widget _campo(String etiqueta, TextEditingController c,
@@ -742,9 +981,9 @@ class _GenerarPantallaState extends State<GenerarPantalla>
       Text('Cantidad: $_cantidad'),
       Slider(
         value: _cantidad.toDouble(),
-        min: 5,
+        min: 1,
         max: 500,
-        divisions: 99,
+        divisions: 499,
         onChanged: _corriendo
             ? null
             : (v) => setState(() => _cantidad = v.round()),
@@ -753,7 +992,9 @@ class _GenerarPantallaState extends State<GenerarPantalla>
         value: _usarModelo,
         onChanged: _corriendo ? null : (v) => setState(() => _usarModelo = v),
         title: const Text('Usar modelo (API)'),
-        subtitle: const Text('Si no, combina tus listas con tus plantillas'),
+        subtitle: const Text(
+            'Todo lo generado pasa por el modelo configurado en Ajustes. '
+            'Apagado: combina tus listas con tus plantillas'),
       ),
       SwitchListTile(
         value: _parseoJson,
