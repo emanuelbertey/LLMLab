@@ -108,7 +108,8 @@ class _GenerarPantallaState extends State<GenerarPantalla>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 4, vsync: this);
+    _tabs = TabController(length: 4, vsync: this)
+      ..addListener(() { if (mounted) setState(() {}); });
   }
 
   @override
@@ -619,12 +620,29 @@ class _GenerarPantallaState extends State<GenerarPantalla>
         const SizedBox(height: 12),
         for (var i = 0; i < _chat.length; i++) _chatBloqueCard(i, bloqueado),
         const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: bloqueado
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: bloqueado
               ? null
               : () => setState(() => _chat.add(_BloqueDialogo('user', ''))),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Agregar bloque'),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant),
+            ),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(Icons.add_rounded,
+                  color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 6),
+              Text('Agregar bloque',
+                  style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.bold)),
+            ]),
+          ),
         ),
         const SizedBox(height: 4),
         const Text('Soporta: system · user · assistant · tool',
@@ -642,20 +660,30 @@ class _GenerarPantallaState extends State<GenerarPantalla>
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            SizedBox(
-              width: 120,
-              child: DropdownButton<String>(
-                value: b.role,
-                isExpanded: true,
-                items: [
-                  for (final r in ['system', 'user', 'assistant', 'tool'])
-                    DropdownMenuItem(value: r, child: Text(r)),
-                ],
-                onChanged: bloqueado
-                    ? null
-                    : (v) {
-                        if (v != null) setState(() => b.role = v);
-                      },
+            PopupMenuButton<String>(
+              tooltip: 'Rol',
+              enabled: !bloqueado,
+              onSelected: (v) => setState(() => b.role = v),
+              itemBuilder: (_) => [
+                for (final r in ['system', 'user', 'assistant', 'tool'])
+                  PopupMenuItem(value: r, child: Text(r)),
+              ],
+              child: Chip(
+                label: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(b.role,
+                      style: const TextStyle(
+                          color: Colors.white, fontWeight: FontWeight.bold)),
+                  const Icon(Icons.arrow_drop_down_rounded,
+                      size: 16, color: Colors.white),
+                ]),
+                backgroundColor: switch (b.role) {
+                  'system' => const Color(0xFF7C5CFC),
+                  'user' => const Color(0xFF2E9E5B),
+                  'assistant' => const Color(0xFF14919B),
+                  _ => const Color(0xFF8A6D3B),
+                },
+                side: BorderSide.none,
+                visualDensity: VisualDensity.compact,
               ),
             ),
             const SizedBox(width: 8),
@@ -699,10 +727,24 @@ class _GenerarPantallaState extends State<GenerarPantalla>
             minLines: 1,
             maxLines: 6,
             decoration: const InputDecoration(
-                labelText: 'Contenido (con variables)',
+                labelText: 'Contenido (con {variables})',
                 border: OutlineInputBorder(),
                 isDense: true),
           ),
+          if (RegExp(r'\{[a-zA-Z_]+\}').hasMatch(b.texto.text)) ...[
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, children: [
+              for (final v in RegExp(r'\{[a-zA-Z_]+\}')
+                  .allMatches(b.texto.text)
+                  .map((m) => m.group(0)!)
+                  .toSet())
+                Chip(
+                  label: Text('variable detectada: $v',
+                      style: const TextStyle(fontSize: 11)),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ]),
+          ],
         ]),
       ),
     );
@@ -809,10 +851,10 @@ class _GenerarPantallaState extends State<GenerarPantalla>
         width: double.infinity,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: SelectableText(texto,
+        child: SelectableText.rich(_jsonResaltado(texto),
             style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
       ),
       const SizedBox(height: 8),
@@ -845,6 +887,29 @@ class _GenerarPantallaState extends State<GenerarPantalla>
         ),
       ]),
     ];
+  }
+
+  /// JSON con resaltado: claves en violeta/verde, valores en celeste.
+  TextSpan _jsonResaltado(String texto) {
+    final spans = <TextSpan>[];
+    final re = RegExp(r'"(role|content|messages)"(\s*:)?|"(?:[^"\\]|\\.)*"');
+    var i = 0;
+    for (final m in re.allMatches(texto)) {
+      if (m.start > i) spans.add(TextSpan(text: texto.substring(i, m.start)));
+      final clave = m.group(1);
+      spans.add(TextSpan(
+        text: m.group(0),
+        style: TextStyle(
+            color: clave == 'content'
+                ? const Color(0xFF7EE2A0)
+                : clave != null
+                    ? const Color(0xFFB79CFF)
+                    : const Color(0xFF9CDCFE)),
+      ));
+      i = m.end;
+    }
+    if (i < texto.length) spans.add(TextSpan(text: texto.substring(i)));
+    return TextSpan(children: spans);
   }
 
   String _chatJsonTexto() => const JsonEncoder.withIndent('  ').convert({
@@ -1089,7 +1154,7 @@ class _GenerarPantallaState extends State<GenerarPantalla>
           width: double.infinity,
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(8),
           ),
           child: SelectableText(_cadenaTexto,
@@ -1355,31 +1420,74 @@ class _GenerarPantallaState extends State<GenerarPantalla>
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bloqueado = _guardandoChat || _enviando || _corriendo;
+    const nombres = ['Crear', 'Chat', 'Ejemplos', 'Vista previa'];
     return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-        child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Generar datos sintéticos',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              if (_corriendo) ...[
-                const SizedBox(height: 8),
-                const LinearProgressIndicator(),
-              ],
-              const SizedBox(height: 4),
-              Text(_estado, style: const TextStyle(fontSize: 12)),
-            ]),
+      Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerLowest,
+          border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+        ),
+        child: Row(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.asset('assets/icon.png',
+                width: 40, height: 40, fit: BoxFit.cover),
+          ),
+          const SizedBox(width: 10),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('LLMLab',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                  color: cs.primaryContainer,
+                  borderRadius: BorderRadius.circular(8)),
+              child: Text('Generar datos sintéticos',
+                  style: TextStyle(
+                      fontSize: 11, color: cs.onPrimaryContainer)),
+            ),
+          ]),
+          const SizedBox(width: 24),
+          for (var i = 0; i < nombres.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(nombres[i]),
+                selected: _tabs.index == i,
+                showCheckmark: false,
+                onSelected: (_) => _tabs.animateTo(i),
+              ),
+            ),
+          const Spacer(),
+          OutlinedButton.icon(
+            onPressed: bloqueado ? null : _descargarChatJson,
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: const Text('Exportar JSON'),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: bloqueado ? null : _guardarChat,
+            icon: const Icon(Icons.save_rounded, size: 18),
+            label: const Text('Guardar'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            onPressed: bloqueado ? null : _generarConIa,
+            icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+            label: Text(_enviando ? 'Generando…' : 'Generar ahora'),
+          ),
+        ]),
       ),
-      TabBar(
-        controller: _tabs,
-        tabs: const [
-          Tab(icon: Icon(Icons.create_rounded), text: 'Crear'),
-          Tab(icon: Icon(Icons.chat_rounded), text: 'Chat'),
-          Tab(icon: Icon(Icons.lightbulb_rounded), text: 'Ejemplos'),
-          Tab(icon: Icon(Icons.list_rounded), text: 'Vista previa'),
-        ],
+      if (_corriendo || _enviando) const LinearProgressIndicator(),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(_estado, style: const TextStyle(fontSize: 12)),
+        ),
       ),
       Expanded(
         child: TabBarView(
