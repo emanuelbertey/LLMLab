@@ -54,11 +54,11 @@ class _Seccion {
 }
 
 final _secciones = <_Seccion>[
-  const _Seccion('Datasets', Icons.table_chart_rounded, DatasetsPantalla()),
-  const _Seccion('Traducir', Icons.translate_rounded, TraducirPantalla()),
-  const _Seccion('Generar', Icons.auto_stories_rounded, GenerarPantalla()),
-  const _Seccion('Validar', Icons.fact_check_rounded, ValidarPantalla()),
-  const _Seccion('Colab', Icons.terminal_rounded, ColabPantalla()),
+  const _Seccion('Datasets', Icons.storage_rounded, DatasetsPantalla()),
+  const _Seccion('Traducir', Icons.language_rounded, TraducirPantalla()),
+  const _Seccion('Generar', Icons.auto_awesome_rounded, GenerarPantalla()),
+  const _Seccion('Validar', Icons.checklist_rounded, ValidarPantalla()),
+  const _Seccion('Colab', Icons.extension_rounded, ColabPantalla()),
   const _Seccion('Kaggle', Icons.science_rounded, KagglePantalla()),
   const _Seccion('Ajustes', Icons.settings_rounded, AjustesPantalla()),
 ];
@@ -81,23 +81,54 @@ class _ShellState extends State<Shell> {
       children: [for (final s in _secciones) s.pantalla],
     );
     if (escritorio) {
+      final cs = Theme.of(context).colorScheme;
       return Scaffold(
         body: Row(children: [
-          NavigationRail(
-            selectedIndex: _indice,
-            onDestinationSelected: (i) => setState(() => _indice = i),
-            labelType: NavigationRailLabelType.all,
-            leading: const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Icon(Icons.science_rounded, size: 28),
-            ),
-            destinations: [
-              for (final s in _secciones)
-                NavigationRailDestination(
-                  icon: Icon(s.icono),
-                  label: Text(s.titulo),
+          Container(
+            width: 96,
+            color: cs.surfaceContainerLowest,
+            child: Column(children: [
+              const SizedBox(height: 16),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.asset('assets/icon.png',
+                    width: 52, height: 52, fit: BoxFit.cover),
+              ),
+              const SizedBox(height: 20),
+              for (var i = 0; i < _secciones.length; i++)
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => setState(() => _indice = i),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      decoration: BoxDecoration(
+                        color: i == _indice
+                            ? cs.primaryContainer
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(children: [
+                        Icon(_secciones[i].icono,
+                            size: 26,
+                            color: i == _indice
+                                ? cs.onPrimaryContainer
+                                : cs.onSurfaceVariant),
+                        const SizedBox(height: 4),
+                        Text(_secciones[i].titulo,
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: i == _indice
+                                    ? cs.onPrimaryContainer
+                                    : cs.onSurfaceVariant)),
+                      ]),
+                    ),
+                  ),
                 ),
-            ],
+            ]),
           ),
           const VerticalDivider(width: 1),
           Expanded(child: cuerpo),
