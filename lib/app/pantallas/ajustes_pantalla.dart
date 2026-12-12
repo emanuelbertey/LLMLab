@@ -38,8 +38,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
   }
 
   void _cargarPerfil(String id) {
-    final p =
-        _a.perfiles.firstWhere((e) => e.id == id, orElse: () => _a.perfiles.first);
+    final p = _a.perfiles
+        .firstWhere((e) => e.id == id, orElse: () => _a.perfiles.first);
     _selId = p.id;
     _nombre.text = p.nombre;
     _base.text = p.baseUrl;
@@ -167,8 +167,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
   Widget _seccionTema() {
     final s = Settings.instance;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Apariencia',
-          style: TextStyle(fontWeight: FontWeight.bold)),
+      const Text('Apariencia', style: TextStyle(fontWeight: FontWeight.bold)),
       const SizedBox(height: 6),
       SegmentedButton<String>(
         showSelectedIcon: false,
@@ -358,219 +357,232 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
           style: TextStyle(fontSize: 12)),
       const SizedBox(height: 16),
       Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-      const Text('Modelo (API)',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      const SizedBox(height: 4),
-      const Text(
-          'Proveedor compatible con OpenAI (OpenRouter free, Groq, Ollama…).',
-          style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 8),
-      const Text('Modelo en uso / a editar:',
-          style: TextStyle(fontWeight: FontWeight.w700)),
-      DropdownButton<String>(
-        value: _sel?.id,
-        isExpanded: true,
-        items: [
-          for (final e in _a.perfiles)
-            DropdownMenuItem(
-                value: e.id,
-                child: Text(
-                    e.modelo.isEmpty ? e.nombre : '${e.nombre} · ${e.modelo}',
-                    overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: (v) {
-          if (v != null) setState(() => _cargarPerfil(v));
-        },
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: _nombre,
-        decoration: const InputDecoration(
-            labelText: 'Nombre del perfil',
-            border: OutlineInputBorder(),
-            isDense: true),
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: _base,
-        decoration: const InputDecoration(
-            labelText: 'Base URL',
-            hintText: 'https://openrouter.ai/api/v1',
-            border: OutlineInputBorder(),
-            isDense: true),
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: _modelo,
-        decoration: const InputDecoration(
-            labelText: 'Modelo',
-            hintText: 'meta-llama/llama-3.3-70b-instruct:free',
-            border: OutlineInputBorder(),
-            isDense: true),
-      ),
-      const SizedBox(height: 8),
-      const Text('Claves de este modelo:',
-          style: TextStyle(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 4),
-      if (_sel == null || _sel!.apiKeys.isEmpty)
-        const Text('Sin claves. Agregá la primera abajo.',
-            style: TextStyle(fontSize: 12))
-      else
-        for (var i = 0; i < _sel!.apiKeys.length; i++)
-          ListTile(
-            dense: true,
-            leading: Icon(
-                _sel!.activa == i
-                    ? Icons.check_circle_rounded
-                    : Icons.radio_button_unchecked_rounded,
-                size: 20),
-            title: Text(
-                '••••${_sel!.apiKeys[i].length > 4 ? _sel!.apiKeys[i].substring(_sel!.apiKeys[i].length - 4) : _sel!.apiKeys[i]}',
-                style: const TextStyle(fontFamily: 'monospace')),
-            subtitle: Text(
-                _sel!.activa == i ? 'en uso — tocá otra para rotar' : 'tocá para usar'),
-            trailing: IconButton(
-              tooltip: 'Quitar clave',
-              icon: const Icon(Icons.delete_outline_rounded, size: 20),
-              onPressed: () => _quitarKey(i),
-            ),
-            onTap: () => _usarKey(i),
-          ),
-      Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _nuevaKey,
-            obscureText: true,
-            decoration: const InputDecoration(
-                labelText: 'Nueva clave API',
-                border: OutlineInputBorder(),
-                isDense: true),
-          ),
-        ),
-        const SizedBox(width: 8),
-        FilledButton.tonal(onPressed: _agregarKey, child: const Text('Agregar')),
-      ]),
-      const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        FilledButton.icon(
-          onPressed: _guardarModelo,
-          icon: const Icon(Icons.save_rounded),
-          label: const Text('Guardar modelos'),
-        ),
-        OutlinedButton.icon(
-          onPressed: _nuevoModelo,
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Nuevo modelo'),
-        ),
-        TextButton.icon(
-          onPressed: _a.perfiles.length <= 1 ? null : _eliminarModelo,
-          icon: const Icon(Icons.delete_outline_rounded),
-          label: const Text('Eliminar este modelo'),
-        ),
-      ]), ]))),
+          child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Modelo (API)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16)),
+                    const SizedBox(height: 4),
+                    const Text(
+                        'Proveedor compatible con OpenAI (OpenRouter free, Groq, Ollama…).',
+                        style: TextStyle(fontSize: 12)),
+                    const SizedBox(height: 8),
+                    const Text('Modelo en uso / a editar:',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    DropdownButton<String>(
+                      value: _sel?.id,
+                      isExpanded: true,
+                      items: [
+                        for (final e in _a.perfiles)
+                          DropdownMenuItem(
+                              value: e.id,
+                              child: Text(
+                                  e.modelo.isEmpty
+                                      ? e.nombre
+                                      : '${e.nombre} · ${e.modelo}',
+                                  overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _cargarPerfil(v));
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _nombre,
+                      decoration: const InputDecoration(
+                          labelText: 'Nombre del perfil',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _base,
+                      decoration: const InputDecoration(
+                          labelText: 'Base URL',
+                          hintText: 'https://openrouter.ai/api/v1',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _modelo,
+                      decoration: const InputDecoration(
+                          labelText: 'Modelo',
+                          hintText: 'meta-llama/llama-3.3-70b-instruct:free',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text('Claves de este modelo:',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    if (_sel == null || _sel!.apiKeys.isEmpty)
+                      const Text('Sin claves. Agregá la primera abajo.',
+                          style: TextStyle(fontSize: 12))
+                    else
+                      for (var i = 0; i < _sel!.apiKeys.length; i++)
+                        ListTile(
+                          dense: true,
+                          leading: Icon(
+                              _sel!.activa == i
+                                  ? Icons.check_circle_rounded
+                                  : Icons.radio_button_unchecked_rounded,
+                              size: 20),
+                          title: Text(
+                              '••••${_sel!.apiKeys[i].length > 4 ? _sel!.apiKeys[i].substring(_sel!.apiKeys[i].length - 4) : _sel!.apiKeys[i]}',
+                              style: const TextStyle(fontFamily: 'monospace')),
+                          subtitle: Text(_sel!.activa == i
+                              ? 'en uso — tocá otra para rotar'
+                              : 'tocá para usar'),
+                          trailing: IconButton(
+                            tooltip: 'Quitar clave',
+                            icon: const Icon(Icons.delete_outline_rounded,
+                                size: 20),
+                            onPressed: () => _quitarKey(i),
+                          ),
+                          onTap: () => _usarKey(i),
+                        ),
+                    Row(children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _nuevaKey,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                              labelText: 'Nueva clave API',
+                              border: OutlineInputBorder(),
+                              isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                          onPressed: _agregarKey, child: const Text('Agregar')),
+                    ]),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      FilledButton.icon(
+                        onPressed: _guardarModelo,
+                        icon: const Icon(Icons.save_rounded),
+                        label: const Text('Guardar modelos'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _nuevoModelo,
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('Nuevo modelo'),
+                      ),
+                      TextButton.icon(
+                        onPressed:
+                            _a.perfiles.length <= 1 ? null : _eliminarModelo,
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        label: const Text('Eliminar este modelo'),
+                      ),
+                    ]),
+                  ]))),
       const SizedBox(height: 16),
       Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-      const Text('Hugging Face',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      const SizedBox(height: 8),
-      TextField(
-        controller: _hfToken,
-        obscureText: true,
-        decoration: const InputDecoration(
-            labelText: 'Token de Hugging Face',
-            border: OutlineInputBorder(),
-            isDense: true),
-      ),
-      const SizedBox(height: 8),
-      FilledButton.icon(
-        onPressed: _guardarHf,
-        icon: const Icon(Icons.save_rounded),
-        label: const Text('Guardar HF'),
-      ),
-      ]))),
+          child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Hugging Face',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16)),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _hfToken,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                          labelText: 'Token de Hugging Face',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: _guardarHf,
+                      icon: const Icon(Icons.save_rounded),
+                      label: const Text('Guardar HF'),
+                    ),
+                  ]))),
       const SizedBox(height: 16),
       Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-      const Text('Kaggle (cuenta aparte)',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      const SizedBox(height: 4),
-      const Text('Sólo la cuenta de Kaggle: usuario y token. Nada de modelo/API acá.',
-          style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 8),
-      Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _kaggleUser,
-            decoration: const InputDecoration(
-                labelText: 'Kaggle usuario',
-                border: OutlineInputBorder(),
-                isDense: true),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: TextField(
-            controller: _kaggleKey,
-            obscureText: true,
-            decoration: const InputDecoration(
-                labelText: 'Kaggle key / KGAT',
-                border: OutlineInputBorder(),
-                isDense: true),
-          ),
-        ),
-      ]),
-      const SizedBox(height: 8),
-      FilledButton.icon(
-        onPressed: _guardarKaggle,
-        icon: const Icon(Icons.save_rounded),
-        label: const Text('Guardar Kaggle'),
-      ),
-      const SizedBox(height: 8),
-      Text(_estado, style: const TextStyle(fontSize: 12)),
-      ]))),
+          child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Kaggle (cuenta aparte)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16)),
+                    const SizedBox(height: 4),
+                    const Text(
+                        'Sólo la cuenta de Kaggle: usuario y token. Nada de modelo/API acá.',
+                        style: TextStyle(fontSize: 12)),
+                    const SizedBox(height: 8),
+                    Row(children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _kaggleUser,
+                          decoration: const InputDecoration(
+                              labelText: 'Kaggle usuario',
+                              border: OutlineInputBorder(),
+                              isDense: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: _kaggleKey,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                              labelText: 'Kaggle key / KGAT',
+                              border: OutlineInputBorder(),
+                              isDense: true),
+                        ),
+                      ),
+                    ]),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: _guardarKaggle,
+                      icon: const Icon(Icons.save_rounded),
+                      label: const Text('Guardar Kaggle'),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(_estado, style: const TextStyle(fontSize: 12)),
+                  ]))),
       const SizedBox(height: 16),
       Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-      const Text('Apariencia',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      const SizedBox(height: 8),
-      _seccionTema(),
-      ]))),
+          child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Apariencia',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16)),
+                    const SizedBox(height: 8),
+                    _seccionTema(),
+                  ]))),
       const SizedBox(height: 16),
       Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-      const Text('Colab (cuenta aparte)',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-      const SizedBox(height: 4),
-      const Text(
-          'La sesión de Google se inicia desde la pestaña Colab. '
-          'Esto es el archivo SQL de esa cuenta.',
-          style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 8),
-      _seccionSql(),
-      ]))),
+          child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Colab (cuenta aparte)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16)),
+                    const SizedBox(height: 4),
+                    const Text(
+                        'La sesión de Google se inicia desde la pestaña Colab. '
+                        'Esto es el archivo SQL de esa cuenta.',
+                        style: TextStyle(fontSize: 12)),
+                    const SizedBox(height: 8),
+                    _seccionSql(),
+                  ]))),
     ]);
   }
 }
