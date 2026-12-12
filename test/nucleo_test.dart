@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lmmlab/dataset/filtro.dart';
 import 'package:lmmlab/dataset/generador.dart';
 import 'package:lmmlab/dataset/modelo.dart';
+import 'package:lmmlab/dataset/parseo_flujo.dart';
 import 'package:lmmlab/dataset/rangos_hf.dart';
 import 'package:lmmlab/dataset/repositorio.dart';
 import 'package:lmmlab/services/clave_sesion.dart';
@@ -112,6 +113,23 @@ void main() {
         utf8.encode('--- A ---\nhola\n\n').length);
     expect(ServicioRangosHf.filaDe(fila).salida, 'hola');
     expect(ServicioRangosHf.filaDe(fila).instruccion, 'A');
+  });
+
+  test('parseo flujo: entrada JSON + flujo JSON', () {
+    final vars = ParseoFlujo.parsearEntrada(
+        '{"premisa": "hola", "personaje": "Mara"}');
+    expect(ParseoFlujo.expandir('Hola {personaje}', vars), 'Hola Mara');
+    final fila = ParseoFlujo.desdeFlujo(vars,
+        '{"instruction": "Sobre {premisa}", "output": "borrador", "extra": 7}');
+    expect(fila.instruccion, 'Sobre hola');
+    expect(fila.salida, 'borrador');
+    expect(fila.extra['extra'], 7);
+    final conModelo = ParseoFlujo.desdeFlujo(
+        vars, '{"instruction": "I", "output": "borrador"}',
+        salida: 'del modelo');
+    expect(conModelo.salida, 'del modelo');
+    expect(() => ParseoFlujo.parsearEntrada('[1,2]'),
+        throwsA(isA<FormatException>()));
   });
 
   test('la pass de sesión vive en memoria y se puede olvidar', () {

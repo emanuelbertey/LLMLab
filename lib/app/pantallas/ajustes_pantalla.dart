@@ -472,7 +472,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
           icon: const Icon(Icons.delete_outline_rounded),
           label: const Text('Eliminar este modelo'),
         ),
-      ]), ])),
+      ]), ]))),
       const SizedBox(height: 16),
       Card(
         child: Padding(
@@ -497,7 +497,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
         icon: const Icon(Icons.save_rounded),
         label: const Text('Guardar HF'),
       ),
-      ])),
+      ]))),
       const SizedBox(height: 16),
       Card(
         child: Padding(
@@ -541,7 +541,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
       ),
       const SizedBox(height: 8),
       Text(_estado, style: const TextStyle(fontSize: 12)),
-      ])),
+      ]))),
       const SizedBox(height: 16),
       Card(
         child: Padding(
@@ -553,7 +553,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
       const SizedBox(height: 8),
       _seccionTema(),
-      ])),
+      ]))),
       const SizedBox(height: 16),
       Card(
         child: Padding(
@@ -570,7 +570,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
           style: TextStyle(fontSize: 12)),
       const SizedBox(height: 8),
       _seccionSql(),
-      ])),
+      ]))),
     ]);
   }
 }
