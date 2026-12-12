@@ -437,13 +437,14 @@ class _GenerarPantallaState extends State<GenerarPantalla>
       b.dispose();
     }
     _chat.clear();
-    for (final m in fila.messages) {
+    final filaChat = fila;
+    for (final m in filaChat.messages) {
       _chat.add(_BloqueDialogo('${m['role'] ?? 'user'}', '${m['content'] ?? ''}'));
     }
     if (mounted) {
       final meta = RepositorioDataset.ultimosMetadatos;
       setState(() => _estado =
-          'Chat cargado desde ${nombreBase(ruta)} (${fila.messages.length} mensajes). '
+          'Chat cargado desde ${nombreBase(ruta)} (${filaChat.messages.length} mensajes). '
           'Editá y guardá donde quieras.'
           '${meta == null ? '' : '\n${meta.descripcion}'}');
     }
