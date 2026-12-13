@@ -29,11 +29,15 @@ class ProveedorOpenAI implements ProveedorChat {
     if (!config.valido) {
       throw StateError('Faltan baseUrl, modelo o apiKey del proveedor');
     }
-    final cuerpo = jsonEncode({
-      'model': config.modelo,
-      'messages': mensajes,
-      'temperature': temperatura,
-    });
+    String armarCuerpo({required bool conTemperatura}) => jsonEncode({
+          'model': config.modelo,
+          'messages': mensajes,
+          if (conTemperatura) 'temperature': temperatura,
+        });
+    var cuerpo = armarCuerpo(conTemperatura: true);
+    // Algunos proveedores (savant/subq) solo aceptan temperature=1:
+    // ante ese 400 se reintenta una vez sin temperature, solo.
+    var reintentadoSinTemperatura = false;
     final uri = Uri.parse('${config.baseUrl.replaceAll(RegExp(r'/+$'), '')}'
         '/chat/completions');
 
@@ -53,6 +57,13 @@ class ProveedorOpenAI implements ProveedorChat {
             .timeout(config.timeout);
         if (r.statusCode == 429 || r.statusCode >= 500) {
           ultimo = 'HTTP ${r.statusCode}';
+        } else if (r.statusCode == 400 &&
+            !reintentadoSinTemperatura &&
+            r.body.toLowerCase().contains('temperature')) {
+          reintentadoSinTemperatura = true;
+          cuerpo = armarCuerpo(conTemperatura: false);
+          intento--;
+          continue;
         } else if (r.statusCode >= 400) {
           throw StateError('HTTP ${r.statusCode}: ${r.body}');
         } else {

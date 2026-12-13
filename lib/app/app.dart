@@ -85,7 +85,11 @@ class _ShellState extends State<Shell> {
       children: [
         for (var i = 0; i < _secciones.length; i++)
           if (_secciones[i].titulo == 'Generar')
-            GenerarPantalla(key: _generarKey, encabezadoExterno: escritorio)
+            GenerarPantalla(
+                key: _generarKey,
+                encabezadoExterno: escritorio,
+                onIrAAjustes: () => setState(() => _indice =
+                    _secciones.indexWhere((s) => s.titulo == 'Ajustes')))
           else
             _secciones[i].pantalla,
       ],

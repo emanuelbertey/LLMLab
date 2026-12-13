@@ -11,6 +11,7 @@ import '../../dataset/generador.dart';
 import '../../dataset/modelo.dart';
 import '../../dataset/parseo_flujo.dart';
 import '../../dataset/repositorio.dart';
+import '../../translate/proveedor.dart';
 import '../../translate/proveedor_openai.dart';
 import '../ajustes_api.dart';
 import '../widgets/comunes.dart';
@@ -27,7 +28,11 @@ class GenerarPantalla extends StatefulWidget {
   /// barra izquierda (como referencia_uno), y la dibuja la shell con
   /// [GenerarPantallaState.encabezado]. En móvil va dentro de la pantalla.
   final bool encabezadoExterno;
-  const GenerarPantalla({super.key, this.encabezadoExterno = false});
+
+  /// Para el botón «Ir a Ajustes» del selector de modelo.
+  final VoidCallback? onIrAAjustes;
+  const GenerarPantalla(
+      {super.key, this.encabezadoExterno = false, this.onIrAAjustes});
 
   @override
   State<GenerarPantalla> createState() => GenerarPantallaState();
@@ -90,20 +95,27 @@ class GenerarPantallaState extends State<GenerarPantalla>
     _BloqueDialogo('user', '{premisa}'),
     _BloqueDialogo('assistant', '{salida}'),
   ];
-  // Chat sintético: una conversación por fila, guardada tal cual.
+  // Chat sintético: la orden va en system/user; el bloque assistant
+  // es el formato de respuesta esperada (no se manda como orden ni
+  // como mensaje previo, viaja como instrucción de formato).
   final List<_BloqueDialogo> _chat = [
     _BloqueDialogo(
         'system',
-        'Eres un asistente experto en generación de datos sintéticos. '
-            'Devuelve siempre JSON válido y consistente con la {premisa}.'),
+        'Generás datos sintéticos de entrenamiento. Respondé solo con '
+            'un objeto JSON válido, sin markdown, con los campos '
+            'instruction, input y output.'),
     _BloqueDialogo(
         'user',
-        'Genera una premisa realista para: {premisa}. Debe ser clara, '
-            'específica y alineada al contexto solicitado.'),
+        'Creá un ejemplo de entrenamiento sobre esta premisa: {premisa} '
+            'Personaje: {personaje}. Lugar: {lugar}. La instruction '
+            'debe pedir una tarea clara, input dar el contexto y '
+            'output ser la respuesta completa y útil.'),
     _BloqueDialogo(
         'assistant',
-        'Devuelve la {salida} en formato JSON, siguiendo el esquema '
-            'definido. Sé conciso y preciso.'),
+        '{"instruction": "Escribí un cuento corto con la premisa dada", '
+            '"input": "Premisa: encontró una carta que no debía leer. '
+            'Personaje: Mara. Lugar: un pueblo junto al mar.", '
+            '"output": "Mara encontró la carta bajo la puerta..."}'),
   ];
   bool _guardandoChat = false;
   bool _enviando = false;
@@ -285,8 +297,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
     if (usarApi) {
       final cfg = AjustesApi.instancia.proveedor;
       if (!cfg.valido) {
-        setState(
-            () => _estado = 'Configurá endpoint, modelo y API key en Ajustes');
+        setState(() => _estado =
+            'Activaste «Usar modelo (API)» pero falta ${_queFaltaApi(cfg)} '
+            'en Ajustes. No generé con plantillas.');
         return;
       }
       proveedor = ProveedorOpenAI(cfg);
@@ -525,28 +538,69 @@ class GenerarPantallaState extends State<GenerarPantalla>
     return falladas;
   }
 
-  /// Genera [cantidad] respuestas con el modelo a partir de la
-  /// conversación actual como indicación, comprueba las reglas en cada
-  /// una y agrega sólo las que cumplen (o todas si no hay reglas).
+  /// Qué le falta a la config de API, para decirlo sin vueltas.
+  String _queFaltaApi(ConfigProveedor cfg) {
+    final faltan = [
+      if (cfg.baseUrl.trim().isEmpty) 'el endpoint (base URL)',
+      if (cfg.modelo.trim().isEmpty) 'el modelo (seleccionalo en Ajustes)',
+      if (cfg.apiKey.trim().isEmpty) 'la API key',
+    ];
+    return faltan.join(', ');
+  }
+
+  /// Genera respuestas con el modelo a partir de los bloques: la
+  /// orden va en system/user y el bloque assistant NO se manda como
+  /// mensaje previo, es la plantilla/formato de respuesta esperada,
+  /// así que viaja como instrucción de formato. La fila generada
+  /// queda system+user+assistant con la respuesta real del modelo.
+  /// Comprueba las reglas en cada una y agrega sólo las que cumplen
+  /// (o todas si no hay reglas).
   Future<void> _generarConIa() async {
     final mensajes = [
       for (final b in _chat)
         if (b.texto.text.trim().isNotEmpty)
           {'role': b.role, 'content': b.texto.text},
     ];
+    final pedido = [
+      for (final m in mensajes)
+        if (m['role'] != 'assistant') m,
+    ];
+    final formato = [
+      for (final m in mensajes)
+        if (m['role'] == 'assistant') '${m['content']}',
+    ].join('\n');
     final cfg = AjustesApi.instancia.proveedor;
     if (!cfg.valido) {
-      // No model configured: generate locally from the block templates.
+      if (_usarModelo) {
+        // Switch API activo: nunca caer en silencio a plantillas.
+        setState(() => _estado =
+            'Activaste «Usar modelo (API)» pero falta ${_queFaltaApi(cfg)} '
+            'en Ajustes. No generé con plantillas.');
+        return;
+      }
+      // Switch apagado: plantillas locales, como antes.
       _generarChatPlantillas();
       return;
     }
-    if (!mensajes.any((m) => m['role'] == 'user')) {
+    if (!pedido.any((m) => m['role'] == 'user')) {
       setState(() => _estado =
           'La indicación necesita al menos un mensaje "user" con contenido');
       return;
     }
     final reglas = _lineas(_reglas.text);
     final propio = _promptPropio.text.trim();
+    // Variables por fila, rotando las listas de Crear igual que
+    // plantillas: nunca mandar {premisa} crudo a la API.
+    final premisas = _lineas(_premisas.text);
+    final pers = _lineas(_personajes.text);
+    final lugs = _lineas(_lugares.text);
+    Map<String, Object?> varsPara(int i) => {
+          'premisa': premisas.isEmpty ? '' : premisas[i % premisas.length],
+          'personaje': pers.isEmpty ? '' : pers[i % pers.length],
+          'lugar': lugs.isEmpty ? '' : lugs[i % lugs.length],
+          'i': i,
+          'largas': 150,
+        };
     final proveedor = ProveedorOpenAI(cfg);
     setState(() {
       _enviando = true;
@@ -559,9 +613,27 @@ class GenerarPantallaState extends State<GenerarPantalla>
         if (!mounted) break;
         setState(() => _estado =
             'Generando ${i + 1}/$_conta con ${cfg.modelo} · válidas $validas · descartadas $invalidas…');
+        final vars = varsPara(i);
+        final pedidoFila = [
+          for (final m in pedido)
+            {
+              'role': m['role'],
+              'content': ParseoFlujo.expandir('${m['content']}', vars),
+            },
+        ];
         final paraEnviar = [
-          if (propio.isNotEmpty) {'role': 'system', 'content': propio},
-          ...mensajes,
+          if (propio.isNotEmpty)
+            {
+              'role': 'system',
+              'content': ParseoFlujo.expandir(propio, vars),
+            },
+          ...pedidoFila,
+          if (formato.isNotEmpty)
+            {
+              'role': 'user',
+              'content': 'Formato de respuesta esperado: '
+                  '${ParseoFlujo.expandir(formato, vars)}',
+            },
           if (reglas.isNotEmpty)
             {
               'role': 'user',
@@ -580,7 +652,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
               salida: '',
               extra: {
                 'messages': [
-                  ...mensajes,
+                  ...pedidoFila,
                   {'role': 'assistant', 'content': texto},
                 ],
               },
@@ -602,6 +674,97 @@ class GenerarPantallaState extends State<GenerarPantalla>
       proveedor.cerrar();
       if (mounted) setState(() => _enviando = false);
     }
+  }
+
+  /// Botón «Modelo: actual» que abre la lista de endpoints.
+  Widget _botonModelo() {
+    final a = AjustesApi.instancia;
+    final actual = a.perfilParaUsar;
+    final etiqueta = actual.valido
+        ? '${actual.nombre} · ${actual.modelo}'
+        : 'ninguno válido, elegí uno';
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        onPressed: _elegirModelo,
+        icon: const Icon(Icons.dns_outlined, size: 18),
+        label: Text('Modelo: $etiqueta'),
+      ),
+    );
+  }
+
+  /// Ventana con todos los perfiles/endpoint cargados: tocar uno lo
+  /// deja activo y guardado, sin ir a Ajustes.
+  Future<void> _elegirModelo() async {
+    final a = AjustesApi.instancia;
+    // perfilParaUsar deja activo el válido si el activo no lo era.
+    final activoId = a.perfilParaUsar.id;
+    final hayValido = a.perfiles.any((p) => p.valido);
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Elegí el endpoint / modelo'),
+        content: SizedBox(
+          width: 520,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (!hayValido)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text(
+                    'Ningún endpoint está completo todavía. Cargá '
+                    'endpoint, modelo y API key en Ajustes.'),
+              ),
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
+                for (final p in a.perfiles)
+                  ListTile(
+                    leading: Icon(
+                      p.valido
+                          ? Icons.check_circle_outline
+                          : Icons.warning_amber_outlined,
+                      color: p.valido ? Colors.green : Colors.orange,
+                    ),
+                    title: Text(p.modelo.trim().isEmpty
+                        ? '${p.nombre} · sin modelo'
+                        : '${p.nombre} · ${p.modelo}'),
+                    subtitle: Text(
+                        '${Uri.tryParse(p.baseUrl)?.host ?? p.baseUrl} · '
+                        '${p.valido ? 'listo, con API key' : 'le falta ${_queFaltaApi(ConfigProveedor(baseUrl: p.baseUrl, apiKey: p.apiKeyActiva, modelo: p.modelo))}'}'),
+                    trailing: p.id == activoId
+                        ? const Icon(Icons.radio_button_checked)
+                        : const Icon(Icons.radio_button_unchecked),
+                    onTap: () async {
+                      a.perfilActivoId = p.id;
+                      try {
+                        await a.guardar();
+                      } catch (_) {}
+                      if (mounted) {
+                        setState(() => _estado =
+                            'Modelo activo: ${p.nombre} · ${p.modelo}');
+                      }
+                      if (context.mounted) Navigator.of(context).pop();
+                    },
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              widget.onIrAAjustes?.call();
+            },
+            child: const Text('Ir a Ajustes'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   Widget _tabChat() {
@@ -872,31 +1035,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
   }
 
   List<Widget> _chatControles(bool bloqueado) {
-    final perfiles = AjustesApi.instancia.perfiles;
-    final activo = AjustesApi.instancia.perfilActivo;
     return [
-      Row(children: [
-        const Text('Modelo: ', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(width: 8),
-        Expanded(
-          child: DropdownButton<String>(
-            value: perfiles.any((p) => p.id == activo.id) ? activo.id : null,
-            isExpanded: true,
-            hint: const Text('Sin modelo (genera con plantillas)'),
-            items: [
-              for (final p in perfiles)
-                DropdownMenuItem(
-                    value: p.id, child: Text('${p.nombre} · ${p.modelo}')),
-            ],
-            onChanged: bloqueado
-                ? null
-                : (v) {
-                    if (v == null) return;
-                    setState(() => AjustesApi.instancia.perfilActivoId = v);
-                  },
-          ),
-        ),
-      ]),
+      _botonModelo(),
       const SizedBox(height: 8),
       _campo('Instrucciones propias (tono, calma, modo…)', _promptPropio,
           minLineas: 2, maxLineas: null),
@@ -1312,9 +1452,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
           onChanged: _corriendo ? null : (v) => setState(() => _usarModelo = v),
           title: const Text('Usar modelo (API)'),
           subtitle: const Text(
-              'Todo lo generado pasa por el modelo configurado en Ajustes. '
+              'Todo lo generado pasa por el modelo que elijas acá. '
               'Apagado: combina tus listas con tus plantillas'),
         ),
+        _botonModelo(),
+        const SizedBox(height: 8),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           value: _parseoJson,

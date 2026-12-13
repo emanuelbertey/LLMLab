@@ -31,6 +31,12 @@ class PerfilModelo {
       ? ''
       : apiKeys[activa.clamp(0, apiKeys.length - 1)];
 
+  /// Listo para llamar a la API: endpoint, modelo y clave cargados.
+  bool get valido =>
+      baseUrl.trim().isNotEmpty &&
+      modelo.trim().isNotEmpty &&
+      apiKeyActiva.trim().isNotEmpty;
+
   Map<String, Object?> toPlano() => {
         'id': id,
         'nombre': nombre,
@@ -179,11 +185,31 @@ class AjustesApi {
     }
   }
 
-  ConfigProveedor get proveedor => ConfigProveedor(
-        baseUrl: baseUrl,
-        apiKey: apiKey,
-        modelo: modelo,
-      );
+  /// Perfil que se usa para llamar a la API: el activo si está
+  /// completo; si no, el primer perfil válido que haya (clave y
+  /// modelo cargados aunque el radio no esté seleccionado), que
+  /// además queda como activo para que la UI lo refleje. Sin ningún
+  /// perfil válido devuelve el activo, para poder decir qué falta.
+  PerfilModelo get perfilParaUsar {
+    final activo = perfilActivo;
+    if (activo.valido) return activo;
+    for (final p in perfiles) {
+      if (p.valido) {
+        _perfilActivoId = p.id;
+        return p;
+      }
+    }
+    return activo;
+  }
+
+  ConfigProveedor get proveedor {
+    final p = perfilParaUsar;
+    return ConfigProveedor(
+      baseUrl: p.baseUrl,
+      apiKey: p.apiKeyActiva,
+      modelo: p.modelo,
+    );
+  }
 
   File? _archivo;
 
