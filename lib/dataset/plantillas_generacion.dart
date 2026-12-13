@@ -30,11 +30,6 @@ const instruccionDefecto = 'Escribe un cuento corto sobre: {premisa}';
 const entradaDefecto = 'Personaje: {personaje}. Lugar: {lugar}.';
 const salidaDefecto =
     '{personaje} llegó a {lugar}. {premisa} Al final, {personaje} entendió que todo cambiaría.';
-const promptDefecto =
-    'Escribe un cuento corto en espanol neutro de {largas} palabras '
-    'aproximadamente, sobre esta premisa: "{premisa}".\n'
-    'Personaje: {personaje}. Lugar: {lugar}.\n'
-    'Responde SOLO con el cuento, sin titulo ni markdown.';
 
 /// Expande una plantilla con las variables de la fila en curso.
 String expandirPlantilla(String tpl,
@@ -54,3 +49,19 @@ String expandirPlantilla(String tpl,
 /// Lista del usuario, o la de ejemplo si la dejó vacía.
 List<String> listaONoVacia(List<String> lista, List<String> defecto) =>
     lista.isEmpty ? defecto : lista;
+
+/// Pedido exacto que se manda al modelo, derivado de la MISMA
+/// instrucción+entrada que quedan guardadas en la fila: una sola
+/// fuente de verdad, sin prompt separado que pueda contradecirla.
+String pedidoAlModelo({
+  required String instruccion,
+  String entrada = '',
+  int largas = 150,
+}) {
+  final e = entrada.trim();
+  return 'Cumplí esta instrucción y respondé SOLO con la salida, '
+      'sin título ni markdown, en español neutro, unas $largas '
+      'palabras como máximo.\n'
+      'Instrucción: ${instruccion.trim()}'
+      '${e.isEmpty ? '' : '\nEntrada: $e'}';
+}

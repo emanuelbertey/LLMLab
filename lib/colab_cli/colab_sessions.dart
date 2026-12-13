@@ -44,6 +44,31 @@ class ColabSession {
     this.proxyToken = '',
   });
 
+  /// Tipo real del runtime según la sesión: «CPU», «GPU T4», «TPU»…
+  /// Sin inventar: lo que Colab reporta en variant/accelerator.
+  String get tipoLabel {
+    final v = variant.toUpperCase();
+    final a = accelerator.toUpperCase();
+    if (v == 'GPU') return a.isEmpty || a == 'NONE' ? 'GPU' : 'GPU $a';
+    if (v == 'TPU') return 'TPU';
+    if (a != 'NONE' && a.isNotEmpty && a != 'DEFAULT') return a;
+    return 'CPU';
+  }
+
+  bool get esGpu => tipoLabel.startsWith('GPU');
+
+  /// Forma de máquina reportada: «Std» o «High-RAM».
+  String get formaLabel => machineShape == 1 ? 'High-RAM' : 'Std';
+
+  /// Acelerador equivalente para recrear la sesión al reiniciar.
+  ColabAccelerator get aceleradorElegible => switch (tipoLabel) {
+        'GPU T4' => ColabAccelerator.t4,
+        'GPU L4' => ColabAccelerator.l4,
+        'GPU A100' => ColabAccelerator.a100,
+        'TPU' => ColabAccelerator.tpu,
+        _ => ColabAccelerator.cpu,
+      };
+
   factory ColabSession.fromJson(Map<String, dynamic> j) {
     final proxy = j['runtimeProxyInfo'] as Map<String, dynamic>? ?? {};
     return ColabSession(

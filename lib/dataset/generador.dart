@@ -24,7 +24,6 @@ class GeneradorHistorias {
   static const instruccionDefecto = pl.instruccionDefecto;
   static const entradaDefecto = pl.entradaDefecto;
   static const salidaDefecto = pl.salidaDefecto;
-  static const promptDefecto = pl.promptDefecto;
 
   List<FilaDataset> porPlantilla({
     int max = 200,
@@ -51,7 +50,6 @@ class GeneradorHistorias {
     List<String> listaPremisas = pl.premisasEjemplo,
     List<String> listaPersonajes = pl.personajesEjemplo,
     List<String> listaLugares = pl.lugaresEjemplo,
-    String plantillaPrompt = pl.promptDefecto,
     String plantillaInstruccion = pl.instruccionDefecto,
     String plantillaEntrada = pl.entradaDefecto,
     void Function(int hechas, int total)? progreso,
@@ -65,7 +63,6 @@ class GeneradorHistorias {
       listaPremisas: listaPremisas,
       listaPersonajes: listaPersonajes,
       listaLugares: listaLugares,
-      plantillaPrompt: plantillaPrompt,
       plantillaInstruccion: plantillaInstruccion,
       plantillaEntrada: plantillaEntrada,
       progreso: progreso,

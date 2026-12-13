@@ -7,6 +7,8 @@ analyzer:
     - rust_builder/**
     - "**/*.g.dart"
     - "**/*.freezed.dart"
+    - build/**
+    - linux/**
 
 linter:
   rules:

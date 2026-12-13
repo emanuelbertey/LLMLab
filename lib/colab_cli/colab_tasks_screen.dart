@@ -3,17 +3,20 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'candado_pin.dart';
 import 'colab_runtime.dart';
 import 'colab_tareas_sql.dart';
 import 'colab_task_models.dart';
+import '../app/i18n.dart';
+import '../services/colab_service.dart';
 import 'prefabs/selector.dart';
 
 void _copyTxt(BuildContext context, String text) {
   Clipboard.setData(ClipboardData(text: text));
   ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-        content: Text('Copiado al portapapeles'),
-        duration: Duration(seconds: 1)),
+    SnackBar(
+        content: Text(t('comun.copiado_portapapeles')),
+        duration: const Duration(seconds: 1)),
   );
 }
 
@@ -40,33 +43,72 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   List<ColabPocket> _pockets = [];
   bool _connected = false;
   bool _connecting = false;
-  String _connStatus = 'Conectando...';
+  String _connStatus = t('colab.conectando');
   bool _running = false;
+  bool _storeSinAbrir = false;
+  bool get _bloqueado => CandadoPin.instancia.bloqueado;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _runtime =
-        ColabRuntime(serverUrl: widget.serverUrl, proxyToken: widget.proxyToken);
+    _runtime = ColabRuntime(
+        serverUrl: widget.serverUrl, proxyToken: widget.proxyToken);
     _runtime.onInputRequest = _askInput;
-    _connect();
-    // Tareas desde su SQL con pass (pide al abrir). Nada del config.pr.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _abrirStore());
+    if (ColabService().demo) {
+      // Demo --dev: conectado simulado con las tareas de ejemplo,
+      // sin cuenta, sin red y sin tocar la SQL real.
+      _connected = true;
+      _connStatus = t('colab.conectado_demo_cpu');
+      _tasks = [
+        ColabTask(
+          id: 'demo-mio',
+          nombre: 'mio',
+          code: '# mio\nprint("hola")',
+        ),
+        ColabTask(
+          id: 'demo-cnn-lstm',
+          nombre: 'CNN + LSTM char-level',
+          code: '# CNN + LSTM char-level\n'
+              'import torch\nprint(torch.__version__)',
+          hasArg: true,
+          lastArg: 'epocas=3',
+          ayuda: 'epocas=N',
+        ),
+      ];
+      _pockets = [
+        ColabPocket(
+          id: 'demo-p1',
+          taskId: 'demo-mio',
+          status: 'ok',
+          output: 'hola',
+        ),
+        ColabPocket(
+          id: 'demo-p2',
+          taskId: 'demo-cnn-lstm',
+          argumento: 'epocas=3',
+          status: 'pendiente',
+        ),
+      ];
+    } else {
+      _connect();
+      // Sin diálogo automático al entrar: se intenta abrir en
+      // silencio; si la base está cifrada, un botón explícito pide
+      // la pass. El candado PIN es aparte y solo al tocarlo.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _abrirStore());
+    }
   }
 
   /// Abre la SQL de tareas (pide pass si falta) y vuelca a pantalla.
   /// SOLO SQL: del config.pr no se lee nada.
-  Future<void> _abrirStore() async {
-    final r = await ColabTareasSql.cargar(context);
+  Future<void> _abrirStore({bool pedirPass = false}) async {
+    final r = await ColabTareasSql.cargar(context, pedirPass: pedirPass);
     if (!mounted) return;
     if (r == null) {
-      setState(() {
-        _tasks = [];
-        _pockets = [];
-      });
+      setState(() => _storeSinAbrir = true);
       return;
     }
+    _storeSinAbrir = false;
     final tasks = r.tasks;
     final pockets = r.pockets;
     setState(() {
@@ -101,7 +143,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   Future<void> _connect() async {
     setState(() {
       _connecting = true;
-      _connStatus = 'Conectando...';
+      _connStatus = t('colab.conectando');
     });
     try {
       await _runtime.start();
@@ -109,7 +151,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       setState(() {
         _connected = true;
         _connecting = false;
-        _connStatus = 'Conectado ●';
+        _connStatus = t('colab.conectado_punto');
       });
       _maybeRunNext();
     } catch (e) {
@@ -117,7 +159,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       setState(() {
         _connected = false;
         _connecting = false;
-        _connStatus = 'Sin conexión: $e';
+        _connStatus = t('colab.sin_conexion_detalle', {'e': e});
       });
     }
   }
@@ -126,15 +168,29 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   /// "✓ guardado" sale DESPUÉS de escribir).
   /// [silencioso]: fondo (cola) → sin pass NO pide, retorna sin
   /// escribir (en memoria sigue todo; el próximo Guardar lo baja).
-  Future<void> _persist({bool silencioso = false}) async {
+  Future<void> _persist({bool silencioso = true}) async {
+    if (ColabService().demo) return;
     if (!mounted) return;
-    await ColabTareasSql.guardar(context, _tasks, _pockets,
-        silencioso: silencioso);
+    // Nunca diálogo automático: si la base está cifrada y no hay
+    // pass en memoria, queda en RAM y el banner ofrece abrirla.
+    final ok = await ColabTareasSql.guardar(context, _tasks, _pockets,
+        silencioso: true);
+    if (!ok && mounted && !_storeSinAbrir) {
+      setState(() => _storeSinAbrir = true);
+    }
+  }
+
+  bool _exigirDesbloqueado() {
+    if (!_bloqueado) return true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(t('colab.candado_aviso'))),
+    );
+    return false;
   }
 
   ColabTask? _taskById(String id) {
-    for (final t in _tasks) {
-      if (t.id == id) return t;
+    for (final tarea in _tasks) {
+      if (tarea.id == id) return tarea;
     }
     return null;
   }
@@ -155,23 +211,29 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
     setState(() => _running = true);
     if (task == null) {
       next.status = 'error';
-      next.output = '(la tarea origen fue borrada)';
+      next.output = t('colab.tarea_origen_borrada');
     } else {
       next.status = 'running';
       final code = task.hasArg
           ? 'ARG = ${jsonEncode(next.argumento)}\n${task.code}'
           : task.code;
       try {
-        final r = await _runtime.execute(code,
-            onTick: (partial) {
-              if (!mounted) return;
-              setState(() => next!.output = partial);
-            });
-        next.output = r.output.isEmpty ? '(sin salida)' : r.output;
-        next.status = r.isError ? 'error' : 'ok';
+        if (ColabService().demo) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          next.output =
+              t('colab.demo_tarea_ejecutada', {'nombre': task.nombre});
+          next.status = 'ok';
+        } else {
+          final r = await _runtime.execute(code, onTick: (partial) {
+            if (!mounted) return;
+            setState(() => next!.output = partial);
+          });
+          next.output = r.output.isEmpty ? t('comun.sin_salida') : r.output;
+          next.status = r.isError ? 'error' : 'ok';
+        }
       } catch (e) {
         next.status = 'error';
-        next.output = 'Error: $e';
+        next.output = t('comun.error_detalle', {'e': e});
       }
     }
     next.updatedAt = DateTime.now().millisecondsSinceEpoch;
@@ -181,15 +243,17 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
     _maybeRunNext(); // termina una, manda la otra (el error no frena)
   }
 
-  void _addPocket(ColabTask t, String arg) {
+  void _addPocket(ColabTask tarea, String arg) {
     setState(() {
-      _pockets.add(ColabPocket(id: taskUid(), taskId: t.id, argumento: arg));
+      _pockets
+          .add(ColabPocket(id: taskUid(), taskId: tarea.id, argumento: arg));
     });
     _persist();
     _maybeRunNext();
   }
 
   void _clearFinished() {
+    if (!_exigirDesbloqueado()) return;
     setState(() {
       _pockets.removeWhere((p) => p.status == 'ok' || p.status == 'error');
     });
@@ -204,13 +268,13 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('El programa pide datos'),
+        title: Text(t('colab.programa_pide_datos')),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           obscureText: password,
           decoration: InputDecoration(
-            labelText: prompt.isEmpty ? 'Ingresá un valor:' : prompt,
+            labelText: prompt.isEmpty ? t('colab.ingresa_valor') : prompt,
             border: const OutlineInputBorder(),
           ),
           onSubmitted: (_) => Navigator.pop(ctx),
@@ -218,7 +282,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Enviar')),
+              child: Text(t('comun.enviar'))),
         ],
       ),
     );
@@ -229,35 +293,40 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
 
   /// Resumen para el picker CDN: "3/5 campos · primera línea…".
   String _resumenArg(ColabTask m) {
-    final ls =
-        m.lastArg.split('\n').where((l) => l.trim().isNotEmpty).toList();
-    if (ls.isEmpty) return 'vacía';
+    final ls = m.lastArg.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    if (ls.isEmpty) return t('colab.resumen_vacia');
     final primero = ls.first.trim();
     final corto =
         primero.length > 40 ? '${primero.substring(0, 40)}…' : primero;
-    return '${ls.length}/${m.campos.length} campos · $corto';
+    return t('colab.resumen_campos',
+        {'llenos': ls.length, 'total': m.campos.length, 'primero': corto});
   }
 
   /// Modo prefab: elige una plantilla, la agrega y la envía.
   Future<void> _abrirPrefabs() async {
+    if (!_exigirDesbloqueado()) return;
     final p = await elegirPrefab(context);
     if (p == null || !mounted) return;
-    final t = await p.aTarea();
+    final tarea = await p.aTarea();
     if (!mounted) return;
-    setState(() => _tasks.add(t));
+    setState(() => _tasks.add(tarea));
     await _persist();
     if (!mounted) return;
-    await _enviar(t);
+    await _enviar(tarea);
   }
 
-  Future<void> _createTaskDialog() async {    final nombre = TextEditingController();
-    final code = TextEditingController(text: '# Código Python...\nprint("hola", ARG if "ARG" in dir() else "")');
+  Future<void> _createTaskDialog() async {
+    if (!_exigirDesbloqueado()) return;
+    final nombre = TextEditingController();
+    final code = TextEditingController(
+        text:
+            '# Código Python...\nprint("hola", ARG if "ARG" in dir() else "")');
     bool hasArg = false;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: const Text('Nueva tarea'),
+          title: Text(t('colab.nueva_tarea')),
           content: SizedBox(
             width: 400,
             child: Column(
@@ -265,14 +334,15 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
               children: [
                 TextField(
                   controller: nombre,
-                  decoration: const InputDecoration(
-                      labelText: 'Nombre (opcional)',
-                      border: OutlineInputBorder()),
+                  decoration: InputDecoration(
+                      labelText: t('colab.nombre_opcional'),
+                      border: const OutlineInputBorder()),
                 ),
                 const SizedBox(height: 8),
                 Row(children: [
-                  const Expanded(child: Text('Pide argumento al enviar')),
-                  Switch(value: hasArg, onChanged: (v) => setD(() => hasArg = v)),
+                  Expanded(child: Text(t('colab.pide_argumento'))),
+                  Switch(
+                      value: hasArg, onChanged: (v) => setD(() => hasArg = v)),
                 ]),
                 const SizedBox(height: 8),
                 TextField(
@@ -280,9 +350,9 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
                   maxLines: null,
                   minLines: 5,
                   style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                  decoration: const InputDecoration(
-                    labelText: 'Python (si hay argumento, leelo con ARG)',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: t('colab.python_argumento_label'),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ],
@@ -291,10 +361,10 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar')),
+                child: Text(t('comun.cancelar'))),
             FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Guardar')),
+                child: Text(t('comun.guardar'))),
           ],
         ),
       ),
@@ -304,7 +374,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       _tasks.add(ColabTask(
         id: taskUid(),
         nombre: nombre.text.trim().isEmpty
-            ? 'Tarea ${_tasks.length + 1}'
+            ? t('colab.tarea_n', {'n': _tasks.length + 1})
             : nombre.text.trim(),
         code: code.text,
         hasArg: hasArg,
@@ -313,15 +383,16 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
     await _persist();
   }
 
-  Future<void> _editTaskDialog(ColabTask t) async {
-    final nombre = TextEditingController(text: t.nombre);
-    final code = TextEditingController(text: t.code);
-    bool hasArg = t.hasArg;
+  Future<void> _editTaskDialog(ColabTask tarea) async {
+    if (!_exigirDesbloqueado()) return;
+    final nombre = TextEditingController(text: tarea.nombre);
+    final code = TextEditingController(text: tarea.code);
+    bool hasArg = tarea.hasArg;
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: const Text('Editar tarea'),
+          title: Text(t('colab.editar_tarea')),
           content: SizedBox(
             width: 400,
             child: Column(
@@ -329,13 +400,15 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
               children: [
                 TextField(
                   controller: nombre,
-                  decoration: const InputDecoration(
-                      labelText: 'Nombre', border: OutlineInputBorder()),
+                  decoration: InputDecoration(
+                      labelText: t('comun.nombre'),
+                      border: const OutlineInputBorder()),
                 ),
                 const SizedBox(height: 8),
                 Row(children: [
-                  const Expanded(child: Text('Pide argumento al enviar')),
-                  Switch(value: hasArg, onChanged: (v) => setD(() => hasArg = v)),
+                  Expanded(child: Text(t('colab.pide_argumento'))),
+                  Switch(
+                      value: hasArg, onChanged: (v) => setD(() => hasArg = v)),
                 ]),
                 const SizedBox(height: 8),
                 TextField(
@@ -343,8 +416,9 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
                   maxLines: null,
                   minLines: 5,
                   style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                  decoration: const InputDecoration(
-                      labelText: 'Python', border: OutlineInputBorder()),
+                  decoration: InputDecoration(
+                      labelText: t('colab.python'),
+                      border: const OutlineInputBorder()),
                 ),
               ],
             ),
@@ -354,22 +428,22 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
                 onPressed: () {
                   Navigator.pop(ctx);
                   if (!mounted) return;
-                  setState(() => _tasks.remove(t));
+                  setState(() => _tasks.remove(tarea));
                   _persist();
                 },
                 style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
-                child: const Text('Borrar tarea')),
+                child: Text(t('colab.borrar_tarea'))),
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancelar')),
+                child: Text(t('comun.cancelar'))),
             FilledButton(
                 onPressed: () {
-                  t.nombre = nombre.text.trim();
-                  t.code = code.text;
-                  t.hasArg = hasArg;
+                  tarea.nombre = nombre.text.trim();
+                  tarea.code = code.text;
+                  tarea.hasArg = hasArg;
                   Navigator.pop(ctx);
                 },
-                child: const Text('Guardar')),
+                child: Text(t('comun.guardar'))),
           ],
         ),
       ),
@@ -381,28 +455,27 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   /// (con lápiz opcional para tocar el Python de la plantilla).
   /// Los SLOTS se abren SIEMPRE (rellenar/guardar no necesita
   /// conexión); solo MANDAR exige runtime conectado.
-  Future<void> _enviar(ColabTask t) async {
-    if (!t.hasArg) {
+  Future<void> _enviar(ColabTask tarea) async {
+    if (!_exigirDesbloqueado()) return;
+    if (!tarea.hasArg) {
       if (!_connected) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                content: Text('Sin conexión al runtime: no se puede enviar')),
+            SnackBar(content: Text(t('colab.sin_conexion_no_enviar'))),
           );
         }
         return;
       }
-      _addPocket(t, '');
+      _addPocket(tarea, '');
       return;
     }
-    final argCtrl = TextEditingController(text: t.lastArg);
-    final codeCtrl = TextEditingController(text: t.code);
+    final argCtrl = TextEditingController(text: tarea.lastArg);
+    final codeCtrl = TextEditingController(text: tarea.code);
     // Una caja por campo (preset): prefill con el último envío por línea.
-    final ultimas = t.lastArg.split('\n');
+    final ultimas = tarea.lastArg.split('\n');
     final campoCtrls = [
-      for (var i = 0; i < t.campos.length; i++)
-        TextEditingController(
-            text: i < ultimas.length ? ultimas[i] : ''),
+      for (var i = 0; i < tarea.campos.length; i++)
+        TextEditingController(text: i < ultimas.length ? ultimas[i] : ''),
     ];
     bool showCode = false;
     // 'mandar' | 'guardar' | null: NADA es automático (cancelar
@@ -411,111 +484,109 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setD) => AlertDialog(
-          title: Text('Enviar "${t.nombre}"'),
+          title: Text(t('colab.enviar_tarea', {'nombre': tarea.nombre})),
           content: SizedBox(
             width: 400,
             child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (t.campos.isNotEmpty) ...[
-                  for (var i = 0; i < t.campos.length; i++) ...[
-                    TextField(
-                      controller: campoCtrls[i],
-                      decoration: InputDecoration(
-                        labelText: '${i + 1}. ${t.campos[i]}',
-                        border: const OutlineInputBorder(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (tarea.campos.isNotEmpty) ...[
+                    for (var i = 0; i < tarea.campos.length; i++) ...[
+                      TextField(
+                        controller: campoCtrls[i],
+                        decoration: InputDecoration(
+                          labelText: '${i + 1}. ${tarea.campos[i]}',
+                          border: const OutlineInputBorder(),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                    ],
+                    Row(children: [
+                      Expanded(child: Text(t('colab.valores_ultimo_envio'))),
+                      IconButton(
+                        tooltip: t('colab.editar_python'),
+                        onPressed: () => setD(() => showCode = !showCode),
+                        icon: Icon(showCode ? Icons.close : Icons.edit),
+                      ),
+                    ]),
+                  ] else
+                    Row(children: [
+                      Expanded(
+                        child: TextField(
+                          controller: argCtrl,
+                          autofocus: tarea.campos.isEmpty,
+                          maxLines: 6,
+                          minLines: 3,
+                          style: const TextStyle(
+                              fontFamily: 'monospace', fontSize: 12),
+                          decoration: InputDecoration(
+                            labelText: t('colab.argumento_label'),
+                            hintText: t('colab.argumento_hint'),
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: t('colab.editar_python'),
+                        onPressed: () => setD(() => showCode = !showCode),
+                        icon: Icon(showCode ? Icons.close : Icons.edit),
+                      ),
+                    ]),
+                  if (tarea.ayuda.trim().isNotEmpty) ...[
                     const SizedBox(height: 8),
-                  ],
-                  Row(children: [
-                    const Expanded(
-                      child: Text('Valores del último envío '
-                          '(tocá solo lo que cambia)')),
-                    IconButton(
-                      tooltip: 'Editar Python',
-                      onPressed: () => setD(() => showCode = !showCode),
-                      icon: Icon(showCode ? Icons.close : Icons.edit),
-                    ),
-                  ]),
-                ] else
-                  Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: argCtrl,
-                      autofocus: t.campos.isEmpty,
-                      maxLines: 6,
-                      minLines: 3,
-                      style: const TextStyle(
-                          fontFamily: 'monospace', fontSize: 12),
-                      decoration: const InputDecoration(
-                        labelText: 'Argumento (una por línea)',
-                        hintText: 'URL\npass\ntoken\nrepo\n...',
-                        border: OutlineInputBorder(),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.blue.shade900,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: SelectableText(
+                        tarea.ayuda,
+                        style: const TextStyle(
+                            fontSize: 12, color: Colors.lightBlueAccent),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Editar Python',
-                    onPressed: () => setD(() => showCode = !showCode),
-                    icon: Icon(showCode ? Icons.close : Icons.edit),
-                  ),
-                ]),
-                if (t.ayuda.trim().isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade900,
-                      borderRadius: BorderRadius.circular(8),
+                  ],
+                  if (showCode) ...[
+                    const SizedBox(height: 8),
+                    // Caja fija con scroll PROPIO: antes el campo crecía
+                    // sin límite y el scroll del diálogo le robaba el
+                    // gesto (no se podía editar el script).
+                    SizedBox(
+                      height: 280,
+                      child: TextField(
+                        controller: codeCtrl,
+                        maxLines: null,
+                        expands: true,
+                        textAlignVertical: TextAlignVertical.top,
+                        keyboardType: TextInputType.multiline,
+                        scrollPhysics: const AlwaysScrollableScrollPhysics(),
+                        style: const TextStyle(
+                            fontFamily: 'monospace', fontSize: 12),
+                        decoration: InputDecoration(
+                            labelText: t('colab.python_desliza'),
+                            border: const OutlineInputBorder()),
+                      ),
                     ),
-                    child: SelectableText(
-                      t.ayuda,
-                      style: const TextStyle(
-                          fontSize: 12, color: Colors.lightBlueAccent),
-                    ),
-                  ),
+                  ],
                 ],
-                if (showCode) ...[
-                  const SizedBox(height: 8),
-                  // Caja fija con scroll PROPIO: antes el campo crecía
-                  // sin límite y el scroll del diálogo le robaba el
-                  // gesto (no se podía editar el script).
-                  SizedBox(
-                    height: 280,
-                    child: TextField(
-                    controller: codeCtrl,
-                    maxLines: null,
-                    expands: true,
-                    textAlignVertical: TextAlignVertical.top,
-                    keyboardType: TextInputType.multiline,
-                    scrollPhysics:
-                        const AlwaysScrollableScrollPhysics(),
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                    decoration: const InputDecoration(
-                        labelText: 'Python (deslizá acá adentro)',
-                        border: OutlineInputBorder()),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+              ),
             ),
           ),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancelar')),
+                child: Text(t('comun.cancelar'))),
             OutlinedButton.icon(
                 onPressed: () => Navigator.pop(ctx, 'guardar'),
                 icon: const Icon(Icons.save, size: 16),
-                label: const Text('Guardar')),
+                label: Text(t('comun.guardar'))),
             FilledButton.icon(
                 onPressed: () => Navigator.pop(ctx, 'mandar'),
                 icon: const Icon(Icons.send, size: 16),
-                label: const Text('Mandar')),
+                label: Text(t('colab.mandar'))),
           ],
         ),
       ),
@@ -536,29 +607,35 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       descartar();
       return;
     }
-    if (codeCtrl.text != t.code) t.code = codeCtrl.text;
+    if (codeCtrl.text != tarea.code) tarea.code = codeCtrl.text;
     final nuevoArg =
-        t.campos.isNotEmpty ? campoVals.join('\n') : argCtrl.text;
-    final todoVacio = t.campos.isNotEmpty
+        tarea.campos.isNotEmpty ? campoVals.join('\n') : argCtrl.text;
+    final todoVacio = tarea.campos.isNotEmpty
         ? campoVals.every((v) => v.isEmpty)
         : nuevoArg.trim().isEmpty;
-    if (!todoVacio || t.lastArg.trim().isEmpty) {
-      t.lastArg = nuevoArg;
+    if (!todoVacio || tarea.lastArg.trim().isEmpty) {
+      tarea.lastArg = nuevoArg;
       await _persist();
       // Prueba visible en el celu: si esto sale, quedó en la SQL.
       if (mounted) {
-        final n = t.campos.isNotEmpty
-            ? ' (${campoVals.where((v) => v.isNotEmpty).length}/${campoVals.length} campos)'
+        final n = tarea.campos.isNotEmpty
+            ? t('colab.campos_sufijo', {
+                'llenos': campoVals.where((v) => v.isNotEmpty).length,
+                'total': campoVals.length,
+              })
             : '';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('✓ "${t.nombre}" guardado$n')),
+          SnackBar(
+              content: Text(
+                  t('colab.tarea_guardada', {'nombre': tarea.nombre}) + n)),
         );
       }
     } else if (mounted) {
       // Vacíos + había data: no se pisa, se mantiene el envío.
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text('↩ "${t.nombre}": se mantiene el último envío')),
+            content: Text(
+                t('colab.mantiene_ultimo_envio', {'nombre': tarea.nombre}))),
       );
     }
     if (sent == 'guardar' || !mounted) {
@@ -570,8 +647,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       descartar();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Sin conexión: valores guardados, no mandados')),
+          SnackBar(content: Text(t('colab.sin_conexion_guardados'))),
         );
       }
       return;
@@ -589,27 +665,29 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       descartar();
       return;
     }
-    final aMandar = t.lastArg;
+    final aMandar = tarea.lastArg;
     descartar();
-    _addPocket(t, aMandar);
+    _addPocket(tarea, aMandar);
   }
 
-  void _duplicateTask(ColabTask t) {
+  void _duplicateTask(ColabTask tarea) {
+    if (!_exigirDesbloqueado()) return;
     setState(() {
       _tasks.add(ColabTask(
         id: taskUid(),
-        nombre: '${t.nombre} (copia)',
-        code: t.code,
-        hasArg: t.hasArg,
-        lastArg: t.lastArg,
-        ayuda: t.ayuda,
-        campos: List.of(t.campos),
+        nombre: t('colab.nombre_copia', {'nombre': tarea.nombre}),
+        code: tarea.code,
+        hasArg: tarea.hasArg,
+        lastArg: tarea.lastArg,
+        ayuda: tarea.ayuda,
+        campos: List.of(tarea.campos),
       ));
     });
     _persist();
   }
 
   void _rerunPocket(ColabPocket p) {
+    if (!_exigirDesbloqueado()) return;
     if (_running) return;
     setState(() => p.status = 'pendiente');
     _persist();
@@ -617,6 +695,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   }
 
   void _deletePocket(ColabPocket p) {
+    if (!_exigirDesbloqueado()) return;
     if (p.status == 'running') return;
     setState(() => _pockets.remove(p));
     _persist();
@@ -627,18 +706,18 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(task?.nombre ?? 'Tarea borrada'),
+        title: Text(task?.nombre ?? t('colab.tarea_borrada')),
         content: SizedBox(
           width: 440,
           height: 480,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${task?.hasArg == true ? "ARG" : "sin arg"}: '
+              Text('${task?.hasArg == true ? "ARG" : t('colab.sin_arg')}: '
                   '${p.argumento.isEmpty && task?.hasArg != true ? "-" : p.argumento}'),
               const SizedBox(height: 6),
-              const Text('Código Python:',
-                  style: TextStyle(fontSize: 11, color: Colors.grey)),
+              Text(t('colab.codigo_python_dos_puntos'),
+                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
               Expanded(
                 child: Container(
                   width: double.infinity,
@@ -650,7 +729,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
                   ),
                   child: SingleChildScrollView(
                     child: SelectableText(
-                      task?.code ?? '(borrada)',
+                      task?.code ?? t('colab.borrada'),
                       style: const TextStyle(
                           fontFamily: 'monospace', fontSize: 11),
                     ),
@@ -658,8 +737,8 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
                 ),
               ),
               const SizedBox(height: 6),
-              const Text('Resultado:',
-                  style: TextStyle(fontSize: 11, color: Colors.grey)),
+              Text(t('colab.resultado'),
+                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
               Expanded(
                 child: Container(
                   width: double.infinity,
@@ -674,7 +753,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
                   ),
                   child: SingleChildScrollView(
                     child: SelectableText(
-                      p.output.isEmpty ? '(sin salida)' : p.output,
+                      p.output.isEmpty ? t('comun.sin_salida') : p.output,
                       style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 11,
@@ -694,23 +773,27 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
               _copyTxt(ctx, p.output);
             },
             icon: const Icon(Icons.copy, size: 16),
-            label: const Text('Copiar'),
+            label: Text(t('comun.copiar')),
           ),
           TextButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _deletePocket(p);
-            },
+            onPressed: _bloqueado
+                ? null
+                : () {
+                    Navigator.pop(ctx);
+                    _deletePocket(p);
+                  },
             icon: const Icon(Icons.delete_outline, size: 16),
-            label: const Text('Borrar'),
+            label: Text(t('comun.borrar')),
           ),
           FilledButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _rerunPocket(p);
-            },
+            onPressed: _bloqueado
+                ? null
+                : () {
+                    Navigator.pop(ctx);
+                    _rerunPocket(p);
+                  },
             icon: const Icon(Icons.play_arrow, size: 16),
-            label: const Text('Ejecutar'),
+            label: Text(t('comun.ejecutar')),
           ),
         ],
       ),
@@ -718,6 +801,14 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   }
 
   // ---------------- UI ----------------
+
+  /// Estado del pocket para mostrar (el valor interno no cambia).
+  String _estadoPocket(String status) => switch (status) {
+        'pendiente' => t('colab.estado_pendiente'),
+        'running' => t('colab.estado_ejecutando'),
+        'ok' => t('colab.estado_ok'),
+        _ => t('colab.estado_error'),
+      };
 
   Widget _statusIcon(String status) {
     switch (status) {
@@ -729,7 +820,8 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
             height: 16,
             child: CircularProgressIndicator(strokeWidth: 2));
       case 'ok':
-        return const Icon(Icons.check_circle, size: 20, color: Colors.greenAccent);
+        return const Icon(Icons.check_circle,
+            size: 20, color: Colors.greenAccent);
       default:
         return const Icon(Icons.error, size: 20, color: Colors.redAccent);
     }
@@ -741,44 +833,33 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: Text('Tareas Colab ${_connected ? "●" : "○"}'),
-          bottom: TabBar(tabs: const [
-            Tab(text: 'Tareas'),
-            Tab(child: Text('Pockets (cola)')),
+          title: Text(
+              '${t('colab.tareas_colab')} ${_connected ? "●" : "○"}${ColabService().demo ? ' · ${t('colab.demo')}' : ''}'),
+          bottom: TabBar(tabs: [
+            Tab(text: t('colab.tareas')),
+            Tab(child: Text(t('colab.pockets_cola'))),
           ]),
           actions: [
-            IconButton(
-              tooltip: 'Olvidar pass de tareas (candado)',
-              onPressed: () {
-                ColabTareasSql.olvidar();
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text(
-                            'Pass olvidada: lo próximo la pide de nuevo')),
-                  );
-                }
-              },
-              icon: const Icon(Icons.lock_outline, size: 20),
-            ),
+            BotonCandado(onCambio: () => setState(() {})),
             if (_running)
               IconButton(
-                tooltip: 'Frenar pocket actual',
-                onPressed: () => _runtime.interruptCurrent(),
+                tooltip: t('colab.frenar_pocket'),
+                onPressed:
+                    _bloqueado ? null : () => _runtime.interruptCurrent(),
                 icon: const Icon(Icons.stop, color: Colors.redAccent),
               ),
             IconButton(
-              tooltip: 'Borrar terminados',
+              tooltip: t('colab.borrar_terminados'),
               onPressed: _pockets.isEmpty ? null : _clearFinished,
               icon: const Icon(Icons.cleaning_services, size: 20),
             ),
             IconButton(
-              tooltip: 'Plantillas (prefab)',
+              tooltip: t('colab.plantillas_prefab'),
               onPressed: _abrirPrefabs,
               icon: const Icon(Icons.auto_awesome, size: 20),
             ),
             IconButton(
-              tooltip: 'Nueva tarea',
+              tooltip: t('colab.nueva_tarea'),
               onPressed: _createTaskDialog,
               icon: const Icon(Icons.add),
             ),
@@ -791,8 +872,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
               child: Row(children: [
                 Icon(_connected ? Icons.check_circle : Icons.error,
                     size: 13,
-                    color:
-                        _connected ? Colors.greenAccent : Colors.redAccent),
+                    color: _connected ? Colors.greenAccent : Colors.redAccent),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(_connStatus,
@@ -802,12 +882,32 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
                 if (!_connected && !_connecting)
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: 'Reintentar',
+                    tooltip: t('comun.reintentar'),
                     onPressed: _connect,
                     icon: const Icon(Icons.refresh, size: 18),
                   ),
               ]),
             ),
+            AvisoCandado(),
+            if (_storeSinAbrir)
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                color: Colors.blue.shade900.withValues(alpha: .35),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                      t('colab.tareas_cifradas_banner'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: () => _abrirStore(pedirPass: true),
+                    child: Text(t('colab.abrir_tareas_guardadas')),
+                  ),
+                ]),
+              ),
             Expanded(
               child: TabBarView(children: [
                 _buildTasksTab(),
@@ -828,14 +928,14 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
           children: [
             const Icon(Icons.playlist_add, size: 44, color: Colors.grey),
             const SizedBox(height: 8),
-            const Text('Sin tareas.\nTocá + para crear una plantilla Python.',
+            Text(t('colab.sin_tareas'),
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey)),
+                style: const TextStyle(color: Colors.grey)),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: _createTaskDialog,
               icon: const Icon(Icons.add),
-              label: const Text('Crear tarea'),
+              label: Text(t('colab.crear_tarea')),
             ),
           ],
         ),
@@ -845,38 +945,38 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       padding: const EdgeInsets.all(12),
       itemCount: _tasks.length,
       itemBuilder: (context, i) {
-        final t = _tasks[i];
+        final tarea = _tasks[i];
         // Con campos (slots): el subtítulo muestra los VALORES
         // guardados, no el código (el slot se ve en la lista).
-        final preview = t.campos.isNotEmpty
-            ? _resumenArg(t)
-            : t.code.trim().split('\n').take(2).join(' ⏎ ');
+        final preview = tarea.campos.isNotEmpty
+            ? _resumenArg(tarea)
+            : tarea.code.trim().split('\n').take(2).join(' ⏎ ');
         return Card(
           color: const Color(0xFF0B1220),
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
-            title: Text(t.nombre,
+            title: Text(tarea.nombre,
                 maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(
-              '${t.hasArg ? "con argumento" : "sin argumento"} · $preview',
+              '${tarea.hasArg ? t('colab.con_argumento') : t('colab.sin_argumento')} · $preview',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
             ),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(
-                tooltip: 'Editar',
-                onPressed: () => _editTaskDialog(t),
+                tooltip: t('comun.editar'),
+                onPressed: () => _editTaskDialog(tarea),
                 icon: const Icon(Icons.edit, size: 18),
               ),
               IconButton(
-                tooltip: 'Duplicar',
-                onPressed: () => _duplicateTask(t),
+                tooltip: t('colab.duplicar'),
+                onPressed: () => _duplicateTask(tarea),
                 icon: const Icon(Icons.copy, size: 18),
               ),
               IconButton(
-                tooltip: 'Enviar',
-                onPressed: () => _enviar(t),
+                tooltip: t('comun.enviar'),
+                onPressed: () => _enviar(tarea),
                 icon:
                     const Icon(Icons.send, size: 18, color: Colors.blueAccent),
               ),
@@ -889,9 +989,10 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
 
   Widget _buildPocketsTab() {
     if (_pockets.isEmpty) {
-      return const Center(
-        child: Text('Sin pockets.\nEnviá una tarea desde la pestaña Tareas.',
-            textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+      return Center(
+        child: Text(t('colab.sin_pockets'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.grey)),
       );
     }
     return ListView.builder(
@@ -906,13 +1007,13 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
           child: ListTile(
             leading: _statusIcon(p.status),
             title: Text(
-              '${task?.nombre ?? "(tarea borrada)"}'
+              '${task?.nombre ?? t('colab.tarea_borrada_parentesis')}'
               '${task?.hasArg == true ? " · ${p.argumento}" : ""}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
             subtitle: Text(
-              p.output.isEmpty ? p.status : p.output,
+              p.output.isEmpty ? _estadoPocket(p.status) : p.output,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
@@ -920,14 +1021,15 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
             onTap: () => _pocketDetail(p),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(
-                tooltip: 'Re-ejecutar',
+                tooltip: t('colab.re_ejecutar'),
                 onPressed: p.status == 'running' ? null : () => _rerunPocket(p),
                 icon: const Icon(Icons.play_arrow,
                     size: 18, color: Colors.greenAccent),
               ),
               IconButton(
-                tooltip: 'Borrar pocket',
-                onPressed: p.status == 'running' ? null : () => _deletePocket(p),
+                tooltip: t('colab.borrar_pocket'),
+                onPressed:
+                    p.status == 'running' ? null : () => _deletePocket(p),
                 icon: const Icon(Icons.delete_outline,
                     size: 18, color: Colors.redAccent),
               ),

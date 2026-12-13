@@ -23,13 +23,13 @@ jobs:
         include:
           - target: android
             os: ubuntu-latest
-            command: flutter build apk --release --target-platform android-arm64
+            command: flutter build apk --release --no-tree-shake-icons --target-platform android-arm64
           - target: windows
             os: windows-latest
-            command: flutter build windows --release
+            command: flutter build windows --release --no-tree-shake-icons
           - target: linux
             os: ubuntu-latest
-            command: flutter build linux --release
+            command: flutter build linux --release --no-tree-shake-icons
 
     steps:
       - name: Free disk space

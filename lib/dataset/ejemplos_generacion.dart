@@ -1,5 +1,6 @@
 /// Presets especializados para la pestaña Ejemplos del Generador.
-/// Cada uno carga listas + plantillas + prompt en la pestaña Crear.
+/// Cada uno carga listas + plantillas en la pestaña Crear. El pedido
+/// al modelo se deriva de instrucción+entrada, sin prompt separado.
 class EjemploGeneracion {
   final String id;
   final String nombre;
@@ -10,7 +11,6 @@ class EjemploGeneracion {
   final String instruccion;
   final String entrada;
   final String salida;
-  final String prompt;
 
   const EjemploGeneracion({
     required this.id,
@@ -22,7 +22,6 @@ class EjemploGeneracion {
     required this.instruccion,
     required this.entrada,
     required this.salida,
-    required this.prompt,
   });
 }
 
@@ -48,11 +47,6 @@ const ejemplosGeneracion = <EjemploGeneracion>[
     entrada: 'Personaje: {personaje}. Lugar: {lugar}.',
     salida:
         '{personaje} llegó a {lugar}. {premisa} Al final, {personaje} entendió que todo cambiaría.',
-    prompt:
-        'Escribe un cuento corto en espanol neutro de {largas} palabras '
-        'aproximadamente, sobre esta premisa: "{premisa}".\n'
-        'Personaje: {personaje}. Lugar: {lugar}.\n'
-        'Responde SOLO con el cuento, sin titulo ni markdown.',
   ),
   EjemploGeneracion(
     id: 'fabulas',
@@ -70,10 +64,6 @@ const ejemplosGeneracion = <EjemploGeneracion>[
     entrada: 'Protagonista: {personaje}. Escenario: {lugar}.',
     salida:
         'En {lugar}, {personaje} vivió esto: {premisa} Y aprendió su lección.',
-    prompt:
-        'Escribe una fábula breve en espanol neutro, con diálogo si aplica '
-        'y una moraleja final de una línea. Premisa: "{premisa}". '
-        'Protagonista: {personaje}. Escenario: {lugar}.',
   ),
   EjemploGeneracion(
     id: 'noticias',
@@ -91,9 +81,6 @@ const ejemplosGeneracion = <EjemploGeneracion>[
     entrada: 'Fuente: {personaje}. Lugar: {lugar}.',
     salida:
         'Titular: {premisa}. En {lugar}, {personaje} contó los detalles a la prensa local.',
-    prompt:
-        'Escribe una noticia breve de diario en espanol neutro: titular en '
-        'mayúsculas y dos párrafos. Tema: "{premisa}". Fuente: {personaje}. Lugar: {lugar}.',
   ),
   EjemploGeneracion(
     id: 'preguntas',
@@ -111,10 +98,5 @@ const ejemplosGeneracion = <EjemploGeneracion>[
     entrada: 'Contexto: {lugar}. Quien pregunta: {personaje}.',
     salida:
         '{personaje} explica en {lugar}, con pasos simples, la respuesta a: {premisa}',
-    prompt:
-        'Respondé esta pregunta en espanol neutro, claro y breve (máximo '
-        '{largas} palabras), como si fueras {personaje} en {lugar}:\n'
-        '{premisa}\n'
-        'Respondé SOLO con la respuesta, sin repetir la pregunta.',
   ),
 ];

@@ -47,3 +47,4 @@ flutter:
     - assets/plantillas/
     - assets/ejemplos/
     - assets/prefabs/
+    - assets/i18n/

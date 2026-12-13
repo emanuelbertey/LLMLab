@@ -28,6 +28,9 @@ class Settings extends ChangeNotifier {
   /// Tema: 'claro', 'oscuro' o 'sistema'.
   String tema = 'oscuro';
 
+  /// Idioma de la GUI: 'es' o 'en' (assets/i18n/<idioma>.json).
+  String idioma = 'es';
+
   /// SQL de cuenta alterno (vacío = el `app.db` de appSupport). La ruta
   /// real se aplica en `AppDb.rutaAlterna`.
   String sqlCuentaRuta = '';
@@ -64,6 +67,7 @@ class Settings extends ChangeNotifier {
           final map = jsonDecode(txt);
           if (map is Map) {
             tema = map['tema'] as String? ?? tema;
+            idioma = map['idioma'] as String? ?? idioma;
             sqlCuentaRuta = map['sqlCuentaRuta'] as String? ?? '';
             // Migración: versiones viejas guardaban credenciales acá.
             colabClientId = map['colabClientId'] as String? ?? '';
@@ -138,6 +142,7 @@ class Settings extends ChangeNotifier {
       // Solo config simple: ni pass ni credenciales.
       final map = {
         'tema': tema,
+        'idioma': idioma,
         'sqlCuentaRuta': sqlCuentaRuta,
       };
       final f = await _archivo();

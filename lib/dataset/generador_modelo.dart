@@ -2,7 +2,8 @@ import '../translate/proveedor.dart';
 import 'modelo.dart';
 import 'plantillas_generacion.dart';
 
-/// Generación con modelo: una llamada por fila, con el prompt del usuario.
+/// Generación con modelo: una llamada por fila. El pedido se deriva
+/// de la instrucción+entrada de esa fila (ver [pedidoAlModelo]).
 class GeneradorModelo {
   final ProveedorChat proveedor;
 
@@ -14,7 +15,6 @@ class GeneradorModelo {
     List<String> listaPremisas = premisasEjemplo,
     List<String> listaPersonajes = personajesEjemplo,
     List<String> listaLugares = lugaresEjemplo,
-    String plantillaPrompt = promptDefecto,
     String plantillaInstruccion = instruccionDefecto,
     String plantillaEntrada = entradaDefecto,
     void Function(int hechas, int total)? progreso,
@@ -35,10 +35,15 @@ class GeneradorModelo {
           lugar: lugar,
           largas: largas,
           i: i);
-      final texto = await proveedor.completar(x(plantillaPrompt), temperatura: 0.8);
+      final instruccion = x(plantillaInstruccion);
+      final entrada = x(plantillaEntrada);
+      final texto = await proveedor.completar(
+          pedidoAlModelo(
+              instruccion: instruccion, entrada: entrada, largas: largas),
+          temperatura: 0.8);
       out.add(FilaDataset(
-        instruccion: x(plantillaInstruccion),
-        entrada: x(plantillaEntrada),
+        instruccion: instruccion,
+        entrada: entrada,
         salida: texto.trim(),
         idioma: 'es',
         extra: const {'origen': 'modelo'},

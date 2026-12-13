@@ -8,15 +8,22 @@ import 'colab_task_models.dart';
 /// Tareas + pockets en SQL NUEVA solo-tareas (`tareas.db`, ChaCha20 con
 /// TU pass). Fuera del `config.pr` (ahí no se guardan más).
 ///
-/// La pass vive SOLO en memoria (sesión): se pide al abrir la pantalla,
-/// al guardar explícito y al tocar CDN si todavía no está. Nada
-/// automático guarda sin tu pass.
+/// La pass de cifrado vive SOLO en memoria (sesión) y NO se pide
+/// automática al entrar: solo cuando el usuario toca explícitamente
+/// abrir las tareas guardadas. El candado con PIN es otra cosa
+/// (ver candado_pin.dart): bloquea cambios y vive solo en RAM.
 abstract final class ColabTareasSql {
   static String _pass = '';
+
+  /// La base abrió sin pass (plana): guardar tampoco pide nada.
+  static bool _sinPass = false;
   static bool get tienePass => _pass.isNotEmpty;
 
   /// Olvida la pass (candado): lo próximo la vuelve a pedir.
-  static void olvidar() => _pass = '';
+  static void olvidar() {
+    _pass = '';
+    _sinPass = false;
+  }
 
   /// Solo asegura pass en memoria (pide si falta). true = hay pass.
   /// (Para el toque CDN: pide pass sin traer datos.)
@@ -120,11 +127,27 @@ abstract final class ColabTareasSql {
     return null;
   }
 
-  /// Lee todo. null = canceló (sin pass).
+  /// Lee todo. Sin [pedirPass] NO muestra ningún diálogo: prueba la
+  /// pass en memoria o abrir sin pass; si la base está cifrada con
+  /// otra pass devuelve null y la pantalla ofrece abrirla con un
+  /// toque explícito. null = no se pudo/canceló.
   static Future<({List<ColabTask> tasks, List<ColabPocket> pockets})?>
-      cargar(BuildContext context) async {
-    final p = await _asegurarPass(context);
-    if (p == null) return null;
+      cargar(BuildContext context, {bool pedirPass = false}) async {
+    String? p;
+    if (_pass.isNotEmpty || _sinPass) {
+      p = _pass;
+    } else if (pedirPass) {
+      p = await _asegurarPass(context);
+      if (p == null) return null;
+    } else {
+      try {
+        (await _abrirCon('')).cerrar();
+        _sinPass = true;
+        p = '';
+      } catch (_) {
+        return null;
+      }
+    }
     final caja = await _abrirCon(p);
     try {
       final tasks = <ColabTask>[];
@@ -170,7 +193,7 @@ abstract final class ColabTareasSql {
     List<ColabPocket> pockets, {
     bool silencioso = false,
   }) async {
-    String? p = _pass.isNotEmpty ? _pass : null;
+    String? p = (_pass.isNotEmpty || _sinPass) ? _pass : null;
     if (p == null) {
       if (silencioso) return false;
       p = await _asegurarPass(context);

@@ -1,4 +1,3 @@
-import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
@@ -22,20 +21,24 @@ class StatusNotifier extends ChangeNotifier {
   void init() {
     if (_inicializado) return;
     _inicializado = true;
+    // El estado Colab es uno solo: cualquier cambio (sesión, ping)
+    // repinta esta línea sin que nadie tenga que pedir refresh.
+    ColabService().addListener(refresh);
     refresh();
   }
 
   /// Relee el espejo del servicio y repinta. Nunca lanza.
   void refresh() {
     final cs = ColabService();
-    unawaited(cs.refrescarEspejo());
+    // Sin refrescarEspejo acá: el servicio avisa solo en cada ping y
+    // llamar de vuelta crearía un bucle de notificaciones.
     final activo = cs.pingActivo;
     final count = cs.activeSessionCount;
     final err = cs.espejoError.isNotEmpty ? ' · error: ${cs.espejoError}' : '';
     colabActivo = activo;
     colab = activo
         ? 'Colab: ACTIVO (${cs.activeEndpoint ?? ''} · '
-            '${cs.espejoPings} pings$err)'
+            '${cs.pingsTotales} pings$err)'
         : (count > 0 ? 'Colab: $count sesión(es)' : 'Colab: inactivo');
     notifyListeners();
   }
