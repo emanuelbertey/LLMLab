@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../dataset/modelo.dart';
 import '../../dataset/repositorio.dart';
@@ -57,6 +58,12 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
   /// si se cambia, empieza un archivo nuevo.
   final _salidaCtrl = TextEditingController();
 
+  // Traducción simple: escribís de un lado, sale del otro.
+  final _textoSimple = TextEditingController();
+  final _resultadoSimple = TextEditingController();
+  bool _traduciendoSimple = false;
+  String _errorSimple = '';
+
   String get _salida => _salidaCtrl.text.trim();
   String get _origen => _idiomas.containsKey(AjustesApi.instancia.idiomaOrigen)
       ? AjustesApi.instancia.idiomaOrigen
@@ -69,6 +76,8 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
   @override
   void dispose() {
     _salidaCtrl.dispose();
+    _textoSimple.dispose();
+    _resultadoSimple.dispose();
     super.dispose();
   }
 
@@ -205,6 +214,49 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
           _pausado = false;
         });
       }
+    }
+  }
+
+  /// Chat simple de traducción: mismo Desde/A y modelo activo que
+  /// el dataset; ProveedorOpenAI ya reintenta sin temperature ante
+  /// el 400 de savant/subq.
+  Future<void> _traducirSimple() async {
+    final texto = _textoSimple.text.trim();
+    if (texto.isEmpty) {
+      setState(() => _errorSimple = 'Escribí algo para traducir.');
+      return;
+    }
+    final cfg = AjustesApi.instancia.proveedor;
+    if (!cfg.valido) {
+      setState(() => _errorSimple =
+          'No hay modelo válido: cargá endpoint, modelo y API key en '
+          'Ajustes, o elegí el modelo en Generar → Crear.');
+      return;
+    }
+    final proveedor = ProveedorOpenAI(cfg);
+    setState(() {
+      _traduciendoSimple = true;
+      _errorSimple = '';
+    });
+    try {
+      final destino = _destino == 'es'
+          ? 'español neutro'
+          : _idiomas[_destino]!.toLowerCase();
+      final r = await proveedor.conversar([
+        {
+          'role': 'system',
+          'content': 'Traducí el texto del usuario de '
+              '${_idiomas[_origen]!.toLowerCase()} a $destino. '
+              'Respondé solo con la traducción, sin explicaciones.',
+        },
+        {'role': 'user', 'content': texto},
+      ], temperatura: 0.2);
+      if (mounted) setState(() => _resultadoSimple.text = r.trim());
+    } catch (e) {
+      if (mounted) setState(() => _errorSimple = 'ERROR traduciendo: $e');
+    } finally {
+      proveedor.cerrar();
+      if (mounted) setState(() => _traduciendoSimple = false);
     }
   }
 
@@ -369,7 +421,7 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
   Widget build(BuildContext context) {
     final p = _progreso;
     final cs = Theme.of(context).colorScheme;
-    final modelo = AjustesApi.instancia.modelo.trim();
+    final modelo = AjustesApi.instancia.perfilParaUsar.modelo.trim();
     final porcentaje = p == null ? 0 : (p.fraccion * 100).round();
     final hechas = p?.hechas ?? 0;
     return ListView(
@@ -436,6 +488,120 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 12),
+          // Traducción simple: escribís de un lado, sale del otro,
+          // con el mismo Desde/A y modelo activo de arriba.
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: _tarjeta(context),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(Icons.chat_bubble_outline_rounded,
+                    size: 20, color: cs.onSurfaceVariant),
+                const SizedBox(width: 8),
+                const Text('Traducción simple',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Modelo: ${modelo.isEmpty ? 'sin modelo definido' : modelo}',
+                    style:
+                        TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 14),
+              LayoutBuilder(builder: (context, c) {
+                final izquierda = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: _textoSimple,
+                        enabled: !_traduciendoSimple,
+                        minLines: 4,
+                        maxLines: 8,
+                        style: const TextStyle(fontSize: 15),
+                        decoration: InputDecoration(
+                          labelText:
+                              'Escribí para traducir (${_idiomas[_origen]})',
+                          alignLabelWithHint: true,
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: _azul,
+                            foregroundColor: Colors.white),
+                        onPressed:
+                            _traduciendoSimple ? null : _traducirSimple,
+                        icon: const Icon(Icons.translate_rounded, size: 18),
+                        label: Text(
+                            _traduciendoSimple ? 'Traduciendo…' : 'Traducir'),
+                      ),
+                    ]);
+                final derecha = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: _resultadoSimple,
+                        readOnly: true,
+                        minLines: 4,
+                        maxLines: 8,
+                        style: const TextStyle(fontSize: 15),
+                        decoration: InputDecoration(
+                          labelText: 'Traducción (${_idiomas[_destino]})',
+                          alignLabelWithHint: true,
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _resultadoSimple.text.trim().isEmpty
+                            ? null
+                            : () async {
+                                await Clipboard.setData(ClipboardData(
+                                    text: _resultadoSimple.text));
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                        content:
+                                            Text('Traducción copiada')),
+                                  );
+                                }
+                              },
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        label: const Text('Copiar'),
+                      ),
+                    ]);
+                if (c.maxWidth < 720) {
+                  return Column(children: [
+                    izquierda,
+                    const SizedBox(height: 14),
+                    derecha,
+                  ]);
+                }
+                return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: izquierda),
+                      const SizedBox(width: 14),
+                      Expanded(child: derecha),
+                    ]);
+              }),
+              if (_traduciendoSimple) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(),
+              ],
+              if (_errorSimple.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(_errorSimple,
+                    style: TextStyle(fontSize: 14, color: cs.error)),
+              ],
+            ]),
           ),
           const SizedBox(height: 12),
           Align(

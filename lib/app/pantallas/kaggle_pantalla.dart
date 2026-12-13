@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../ejemplos/catalogo.dart';
+import '../../kaggle/cuota_kaggle.dart';
 import '../../kaggle/kaggle_api.dart' as kd;
 
 import '../../kaggle/kaggle_service.dart';
@@ -30,8 +31,9 @@ class KagglePantalla extends StatefulWidget {
 
 class _KagglePantallaState extends State<KagglePantalla>
     with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(length: 3, initialIndex: 2, vsync: this);
+  late final _tabs = TabController(length: 3, initialIndex: 0, vsync: this);
   String _cuotaTexto = '';
+  CuotaKaggle? _cuotaDatos;
   final _titulo = TextEditingController(text: 'llm-lab-dataset');
   final _slug = TextEditingController();
   final _archivoRemoto = TextEditingController();
@@ -311,9 +313,27 @@ class _KagglePantallaState extends State<KagglePantalla>
     setState(() => _cuotaTexto = 'Consultando cuota…');
     try {
       final q = await kd.Kaggle(_tokenKaggle).cuota();
-      if (mounted) setState(() => _cuotaTexto = jsonEncode(q));
+      final datos = CuotaKaggle.fromJson(q);
+      if (!datos.valida) {
+        // Nunca JSON crudo en la GUI: detalle solo al log.
+        debugPrint('Cuota Kaggle sin parsear: ${jsonEncode(q)}');
+        if (mounted) {
+          setState(() => _cuotaTexto =
+              'No se pudo leer la cuota (formato inesperado).');
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          _cuotaDatos = datos;
+          _cuotaTexto = datos.texto;
+        });
+      }
     } catch (e) {
-      if (mounted) setState(() => _cuotaTexto = 'ERROR: $e');
+      debugPrint('Error consultando cuota Kaggle: $e');
+      if (mounted) {
+        setState(() => _cuotaTexto = 'No se pudo consultar la cuota.');
+      }
     }
   }
 
@@ -384,15 +404,34 @@ class _KagglePantallaState extends State<KagglePantalla>
             style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFF2456C8),
                 foregroundColor: Colors.white),
-            onPressed: () => _tabs.animateTo(2),
+            onPressed: () => _tabs.animateTo(1),
             icon: const Icon(Icons.add_rounded),
             label: const Text('Nuevo kernel'),
           ),
         ]),
       ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      TabBar(controller: _tabs, tabs: const [
+        Tab(icon: Icon(Icons.dashboard_rounded), text: 'Resumen'),
+        Tab(icon: Icon(Icons.terminal_rounded), text: 'Kernel'),
+        Tab(icon: Icon(Icons.folder_rounded), text: 'Archivos'),
+      ]),
+      Expanded(
+        child: Theme(
+          // Botones grandes y legibles en Kernel/Archivos.
+          data: Theme.of(context).copyWith(
+            filledButtonTheme: FilledButtonThemeData(
+              style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  textStyle: const TextStyle(fontSize: 15)),
+            ),
+            outlinedButtonTheme: OutlinedButtonThemeData(
+              style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  textStyle: const TextStyle(fontSize: 15)),
+            ),
+          ),
+          child: TabBarView(controller: _tabs, children: [
+        ListView(padding: const EdgeInsets.all(16), children: [
           const Text('Kaggle',
               style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
           const SizedBox(height: 2),
@@ -433,7 +472,11 @@ class _KagglePantallaState extends State<KagglePantalla>
               const SizedBox(height: 6),
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(_cuotaTexto.isEmpty ? '— / — horas' : 'Cuota consultada',
+                  Text(
+                      _cuotaDatos?.gpu?.texto ??
+                          (_cuotaTexto.isEmpty
+                              ? '— / — horas'
+                              : 'Cuota consultada'),
                       style: const TextStyle(
                           fontSize: 30,
                           fontWeight: FontWeight.bold,
@@ -450,7 +493,7 @@ class _KagglePantallaState extends State<KagglePantalla>
                         // Sin cuota consultada la barra va vacía: el % real
                         // sale de Consultar cuota, no se inventa.
                         LinearProgressIndicator(
-                          value: 0,
+                          value: _cuotaDatos?.gpu?.fraccion ?? 0,
                           minHeight: 8,
                           borderRadius: BorderRadius.circular(4),
                           backgroundColor: cs.surfaceContainerHighest,
@@ -499,7 +542,7 @@ class _KagglePantallaState extends State<KagglePantalla>
                 'Ejecutá un script .py o cuaderno .ipynb '
                     '(Ejecutar + log) y mirá estado y log.',
                 'Ir a Kernel',
-                () => _tabs.animateTo(2)),
+                () => _tabs.animateTo(1)),
             const SizedBox(width: 10),
             tarjeta(
                 Icons.storage_rounded,
@@ -507,13 +550,13 @@ class _KagglePantallaState extends State<KagglePantalla>
                 'Subí un dataset o bajá un archivo de uno remoto.',
                 'Subir / bajar', () {
               setState(() => _esModelo = false);
-              _tabs.animateTo(0);
+              _tabs.animateTo(2);
             }),
             const SizedBox(width: 10),
             tarjeta(Icons.view_in_ar_rounded, 'Modelos',
                 'Subí un modelo a tu cuenta de Kaggle.', 'Subir modelo', () {
               setState(() => _esModelo = true);
-              _tabs.animateTo(0);
+              _tabs.animateTo(2);
             }),
           ]),
           if (_ocupado) ...[
@@ -522,78 +565,7 @@ class _KagglePantallaState extends State<KagglePantalla>
           ],
           const SizedBox(height: 6),
           Text(_estado, style: const TextStyle(fontSize: 12)),
-        ]),
-      ),
-      TabBar(controller: _tabs, tabs: const [
-        Tab(icon: Icon(Icons.upload_rounded), text: 'Subir'),
-        Tab(icon: Icon(Icons.download_rounded), text: 'Bajar'),
-        Tab(icon: Icon(Icons.terminal_rounded), text: 'Kernel'),
-      ]),
-      Expanded(
-          child: TabBarView(controller: _tabs, children: [
-        ListView(padding: const EdgeInsets.all(16), children: [
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _titulo,
-                decoration: const InputDecoration(
-                    labelText: 'Título (dataset o modelo)',
-                    border: OutlineInputBorder(),
-                    isDense: true),
-              ),
-            ),
-            const SizedBox(width: 8),
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('Dataset')),
-                ButtonSegment(value: true, label: Text('Modelo')),
-              ],
-              selected: {_esModelo},
-              showSelectedIcon: false,
-              onSelectionChanged: (s) => setState(() => _esModelo = s.first),
-            ),
-          ]),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            FilledButton.icon(
-              onPressed: _ocupado ? null : _subir,
-              icon: const Icon(Icons.upload_rounded),
-              label: Text(_esModelo ? 'Subir modelo' : 'Subir dataset'),
-            ),
-          ]),
-        ]),
-        ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Bajar un archivo de un dataset',
-              style: TextStyle(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _slug,
-                decoration: const InputDecoration(
-                    labelText: 'dataset slug',
-                    border: OutlineInputBorder(),
-                    isDense: true),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                controller: _archivoRemoto,
-                decoration: const InputDecoration(
-                    labelText: 'archivo remoto',
-                    border: OutlineInputBorder(),
-                    isDense: true),
-              ),
-            ),
-          ]),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _ocupado ? null : _bajar,
-            icon: const Icon(Icons.download_rounded),
-            label: const Text('Bajar archivo'),
-          ),
-        ]),
+                ]),
         ListView(padding: const EdgeInsets.all(16), children: [
           const Text(
               'Script y cuaderno van por separado: elegí el tipo, '
@@ -761,7 +733,75 @@ class _KagglePantallaState extends State<KagglePantalla>
             ),
           ]
         ]),
-      ])),
+        ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('Subir dataset o modelo',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _titulo,
+                decoration: const InputDecoration(
+                    labelText: 'Título (dataset o modelo)',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Dataset')),
+                ButtonSegment(value: true, label: Text('Modelo')),
+              ],
+              selected: {_esModelo},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => setState(() => _esModelo = s.first),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            FilledButton.icon(
+              onPressed: _ocupado ? null : _subir,
+              icon: const Icon(Icons.upload_rounded),
+              label: Text(_esModelo ? 'Subir modelo' : 'Subir dataset'),
+            ),
+          ]),
+          const Divider(height: 40),
+
+          const Text('Bajar un archivo de un dataset',
+              style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _slug,
+                decoration: const InputDecoration(
+                    labelText: 'dataset slug',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _archivoRemoto,
+                decoration: const InputDecoration(
+                    labelText: 'archivo remoto',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _ocupado ? null : _bajar,
+            icon: const Icon(Icons.download_rounded),
+            label: const Text('Bajar archivo'),
+          ),
+        ]),
+          ]),
+        ),
+      ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
         child: Row(children: [

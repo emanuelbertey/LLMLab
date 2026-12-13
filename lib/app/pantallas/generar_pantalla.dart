@@ -52,7 +52,7 @@ class _BloqueDialogo {
 class GenerarPantallaState extends State<GenerarPantalla>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
-  int _cantidad = 60;
+  int _cantidad = 5; // única cantidad, compartida Crear/Chat
   bool _usarModelo = false;
   bool _parseoJson = false;
   bool _corriendo = false;
@@ -122,8 +122,20 @@ class GenerarPantallaState extends State<GenerarPantalla>
   // Vista previa de variables: sustituye {premisa}/{personaje}/{lugar}
   // por la primera línea de las listas de Crear en el JSON mostrado.
   bool _vistaVariables = false;
-  // How many responses the model generates per run.
-  int _conta = 5;
+  // De qué modo salieron las filas de Vista previa.
+  String _ultimoModo = '';
+  // Registro de la sesión: cuántas filas, con qué y desde dónde.
+  final List<String> _registroGeneracion = [];
+
+  void _registrar(int filas, String modo, {int descartadas = 0}) {
+    final ahora = DateTime.now();
+    final hh = ahora.hour.toString().padLeft(2, '0');
+    final mm = ahora.minute.toString().padLeft(2, '0');
+    _registroGeneracion.insert(
+        0,
+        '$hh:$mm · $filas filas creadas · $modo'
+        '${descartadas > 0 ? ' · $descartadas descartadas' : ''}');
+  }
   // Reglas que debe cumplir la respuesta del modelo (una por línea).
   final _reglas = TextEditingController();
   // Pedido manual: prompt propio que se antepone a la conversación
@@ -298,8 +310,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
       final cfg = AjustesApi.instancia.proveedor;
       if (!cfg.valido) {
         setState(() => _estado =
-            'Activaste «Usar modelo (API)» pero falta ${_queFaltaApi(cfg)} '
-            'en Ajustes. No generé con plantillas.');
+            'Activaste «Usar modelo (API)» pero falta ${_queFaltaApi(cfg)}. '
+            'Elegí el modelo acá o cargalo en Ajustes. '
+            'No generé con plantillas.');
         return;
       }
       proveedor = ProveedorOpenAI(cfg);
@@ -308,10 +321,14 @@ class GenerarPantallaState extends State<GenerarPantalla>
     final premisas = _lineas(_premisas.text);
     final pers = _lineas(_personajes.text);
     final lugs = _lineas(_lugares.text);
+    final modo = usarApi
+        ? 'Crear · con ${AjustesApi.instancia.perfilParaUsar.nombre}/'
+            '${AjustesApi.instancia.perfilParaUsar.modelo}'
+        : 'Crear · sin API, plantillas';
     setState(() {
       _corriendo = true;
       _generadas = const [];
-      _estado = 'Generando…';
+      _estado = 'Generando $_cantidad filas · $modo…';
     });
     try {
       final filas = _parseoJson
@@ -326,7 +343,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
                   plantillaInstruccion: _instruccion.text.trim(),
                   plantillaEntrada: _entrada.text.trim(),
                   progreso: (h, t) {
-                    if (mounted) setState(() => _estado = 'Generando $h/$t…');
+                    if (mounted) {
+                      setState(() => _estado = 'Generando $h/$t · $modo…');
+                    }
                   })
               : gen.porPlantilla(
                   max: _cantidad,
@@ -340,8 +359,10 @@ class GenerarPantallaState extends State<GenerarPantalla>
       if (mounted) {
         setState(() {
           _generadas = filas;
-          _estado = 'Generadas ${filas.length} en memoria (sin guardar). '
-              'Tocá "Guardar como JSONL…" para escribirlas donde elijas.';
+          _ultimoModo = modo;
+          _registrar(filas.length, modo);
+          _estado = 'Generadas ${filas.length} filas · $modo. '
+              'Están en Vista previa para guardar.';
         });
         _tabs.animateTo(3);
       }
@@ -538,11 +559,36 @@ class GenerarPantallaState extends State<GenerarPantalla>
     return falladas;
   }
 
+  /// Resumen siempre visible de qué va a generar «Generar ahora»:
+  /// cuántas filas, con qué modelo (o plantillas) y desde qué pestaña.
+  String _resumenGeneracion() {
+    final origen = _nombres[_tabs.index];
+    if (!_usarModelo) {
+      return '$_cantidad filas · sin API, plantillas · desde $origen';
+    }
+    final p = AjustesApi.instancia.perfilParaUsar;
+    if (!p.valido) {
+      return '$_cantidad filas · falta configurar la API · desde $origen';
+    }
+    return '$_cantidad filas · con ${p.nombre}/${p.modelo} · desde $origen';
+  }
+
+  /// «Generar ahora» genera según la pestaña activa: Chat usa los
+  /// bloques; Crear (y Ejemplos/Vista previa) usa listas/plantillas
+  /// o API según el switch.
+  void _generarSegunPestana() {
+    if (_tabs.index == 1) {
+      _generarConIa();
+    } else {
+      _generar();
+    }
+  }
+
   /// Qué le falta a la config de API, para decirlo sin vueltas.
   String _queFaltaApi(ConfigProveedor cfg) {
     final faltan = [
       if (cfg.baseUrl.trim().isEmpty) 'el endpoint (base URL)',
-      if (cfg.modelo.trim().isEmpty) 'el modelo (seleccionalo en Ajustes)',
+      if (cfg.modelo.trim().isEmpty) 'el modelo (seleccionalo en Crear)',
       if (cfg.apiKey.trim().isEmpty) 'la API key',
     ];
     return faltan.join(', ');
@@ -570,16 +616,17 @@ class GenerarPantallaState extends State<GenerarPantalla>
         if (m['role'] == 'assistant') '${m['content']}',
     ].join('\n');
     final cfg = AjustesApi.instancia.proveedor;
-    if (!cfg.valido) {
-      if (_usarModelo) {
-        // Switch API activo: nunca caer en silencio a plantillas.
-        setState(() => _estado =
-            'Activaste «Usar modelo (API)» pero falta ${_queFaltaApi(cfg)} '
-            'en Ajustes. No generé con plantillas.');
-        return;
-      }
-      // Switch apagado: plantillas locales, como antes.
+    if (!_usarModelo) {
+      // Switch global (Crear) apagado: plantillas, aunque haya API.
       _generarChatPlantillas();
+      return;
+    }
+    if (!cfg.valido) {
+      // Switch API activo: nunca caer en silencio a plantillas.
+      setState(() => _estado =
+          'Activaste «Usar modelo (API)» en Crear pero falta '
+          '${_queFaltaApi(cfg)}. Elegí el modelo en Crear o cargalo '
+          'en Ajustes. No generé con plantillas.');
       return;
     }
     if (!pedido.any((m) => m['role'] == 'user')) {
@@ -604,15 +651,15 @@ class GenerarPantallaState extends State<GenerarPantalla>
     final proveedor = ProveedorOpenAI(cfg);
     setState(() {
       _enviando = true;
-      _estado = 'Generando $_conta con ${cfg.modelo}…';
+      _estado = 'Generando $_cantidad con ${cfg.modelo}…';
     });
     var validas = 0;
     var invalidas = 0;
     try {
-      for (var i = 0; i < _conta; i++) {
+      for (var i = 0; i < _cantidad; i++) {
         if (!mounted) break;
         setState(() => _estado =
-            'Generando ${i + 1}/$_conta con ${cfg.modelo} · válidas $validas · descartadas $invalidas…');
+            'Generando ${i + 1}/$_cantidad con ${cfg.modelo} · válidas $validas · descartadas $invalidas…');
         final vars = varsPara(i);
         final pedidoFila = [
           for (final m in pedido)
@@ -663,9 +710,15 @@ class GenerarPantallaState extends State<GenerarPantalla>
         }
       }
       if (mounted) {
-        setState(() => _estado = 'Listo: $validas válidas'
-            '${invalidas > 0 ? ' · $invalidas descartadas por reglas' : ''}. '
-            'Están en Vista previa para guardar.');
+        setState(() {
+          _ultimoModo =
+              'Chat · con ${AjustesApi.instancia.perfilParaUsar.nombre}/'
+              '${cfg.modelo}';
+          _registrar(validas, _ultimoModo, descartadas: invalidas);
+          _estado = 'Listo: $validas filas válidas · $_ultimoModo'
+              '${invalidas > 0 ? ' · $invalidas descartadas por reglas' : ''}. '
+              'Están en Vista previa para guardar.';
+        });
         _tabs.animateTo(3);
       }
     } catch (e) {
@@ -734,13 +787,19 @@ class GenerarPantallaState extends State<GenerarPantalla>
                         ? const Icon(Icons.radio_button_checked)
                         : const Icon(Icons.radio_button_unchecked),
                     onTap: () async {
+                      final mensajero = ScaffoldMessenger.of(context);
                       a.perfilActivoId = p.id;
                       try {
                         await a.guardar();
                       } catch (_) {}
                       if (mounted) {
                         setState(() => _estado =
-                            'Modelo activo: ${p.nombre} · ${p.modelo}');
+                            'Modelo activo: ${p.nombre} / ${p.modelo}');
+                        mensajero.showSnackBar(
+                          SnackBar(
+                              content: Text(
+                                  'Modelo activo: ${p.nombre} / ${p.modelo}')),
+                        );
                       }
                       if (context.mounted) Navigator.of(context).pop();
                     },
@@ -1036,7 +1095,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
 
   List<Widget> _chatControles(bool bloqueado) {
     return [
-      _botonModelo(),
+      Text('Cantidad, API y modelo se eligen en Crear (global): '
+          '${_resumenGeneracion()}'),
       const SizedBox(height: 8),
       _campo('Instrucciones propias (tono, calma, modo…)', _promptPropio,
           minLineas: 2, maxLineas: null),
@@ -1045,20 +1105,6 @@ class GenerarPantallaState extends State<GenerarPantalla>
           maxLineas: null,
           ayuda:
               'contiene: … · no contiene: … · empieza: … · min: N · max: N · regex: …'),
-      Row(children: [
-        const Text('Cantidad: '),
-        Expanded(
-          child: Slider(
-            value: _conta.toDouble(),
-            min: 1,
-            max: 50,
-            divisions: 49,
-            onChanged:
-                bloqueado ? null : (v) => setState(() => _conta = v.round()),
-          ),
-        ),
-        Text('$_conta'),
-      ]),
       if (_enviando) ...[
         const SizedBox(height: 8),
         const LinearProgressIndicator(),
@@ -1340,7 +1386,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
       }
     }
     final out = <FilaDataset>[];
-    for (var i = 0; i < combos.length && i < _conta; i++) {
+    for (var i = 0; i < combos.length && i < _cantidad; i++) {
       final c = combos[i];
       final vars = <String, Object?>{
         'premisa': c.premisa ?? '',
@@ -1362,7 +1408,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
     }
     setState(() {
       _generadas = [..._generadas, ...out];
-      _estado = 'Generadas ${out.length} con plantillas (sin API). '
+      _ultimoModo = 'Chat · sin API, plantillas';
+      _registrar(out.length, _ultimoModo);
+      _estado = 'Generadas ${out.length} filas · $_ultimoModo. '
           'Están en Vista previa para guardar.';
     });
     _tabs.animateTo(3);
@@ -1452,8 +1500,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
           onChanged: _corriendo ? null : (v) => setState(() => _usarModelo = v),
           title: const Text('Usar modelo (API)'),
           subtitle: const Text(
-              'Todo lo generado pasa por el modelo que elijas acá. '
-              'Apagado: combina tus listas con tus plantillas'),
+              'Global: vale para todas las pestañas. Apagado: '
+              'genera con plantillas, sin API'),
         ),
         _botonModelo(),
         const SizedBox(height: 8),
@@ -1802,6 +1850,28 @@ class GenerarPantallaState extends State<GenerarPantalla>
     });
   }
 
+  /// Registro visible de generación de la sesión.
+  Widget _registroWidget() {
+    if (_registroGeneracion.isEmpty) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Registro de generación',
+            style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        for (final linea in _registroGeneracion)
+          Text(linea, style: const TextStyle(fontSize: 13)),
+      ]),
+    );
+  }
+
   Widget _tabVista() {
     final cs = Theme.of(context).colorScheme;
     // Mismo lenguaje visual que Crear/Ejemplos (referencia_uno): panel
@@ -1836,9 +1906,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
               ),
             ]),
             const SizedBox(height: 6),
-            const Text(
-                'Revisá y editá lo generado antes de guardarlo en disco.',
-                style: TextStyle(fontSize: 13)),
+            Text(
+                _ultimoModo.isEmpty
+                    ? 'Revisá y editá lo generado antes de guardarlo en disco.'
+                    : '${_generadas.length} filas · salieron de $_ultimoModo. '
+                        'Revisá y editá antes de guardar en disco.',
+                style: const TextStyle(fontSize: 13)),
           ],
         );
     Widget panel(List<Widget> hijos) => Container(
@@ -1853,6 +1926,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
     if (_generadas.isEmpty) {
       return panel([
         encabezado(),
+        _registroWidget(),
         const SizedBox(height: 48),
         Icon(Icons.visibility_outlined, size: 44, color: cs.onSurfaceVariant),
         const SizedBox(height: 12),
@@ -1867,6 +1941,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
     }
     return panel([
       encabezado(),
+      _registroWidget(),
       const SizedBox(height: 14),
       Wrap(spacing: 8, runSpacing: 8, children: [
         FilledButton.icon(
@@ -2031,14 +2106,18 @@ class GenerarPantallaState extends State<GenerarPantalla>
         icon: const Icon(Icons.save_rounded, size: 18),
         label: const Text('Guardar'),
       ),
+      const SizedBox(width: 12),
+      Text(_resumenGeneracion(),
+          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
       const SizedBox(width: 8),
       FilledButton.icon(
         style: FilledButton.styleFrom(
             backgroundColor: const Color(0xFF2F6BFF),
             foregroundColor: Colors.white),
-        onPressed: bloqueado ? null : _generarConIa,
+        onPressed: bloqueado ? null : _generarSegunPestana,
         icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-        label: Text(_enviando ? 'Generando…' : 'Generar ahora'),
+        label: Text(
+            (_enviando || _corriendo) ? 'Generando…' : 'Generar ahora'),
       ),
     ]);
     return Container(
@@ -2085,7 +2164,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))),
-          Text('Modo: ${_nombres[_tabs.index]}',
+          Text(_resumenGeneracion(),
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
         ]),
       ),

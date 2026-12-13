@@ -48,6 +48,16 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
 
   AjustesApi get _a => AjustesApi.instancia;
 
+  /// Aviso visible de guardado/error: estado en pantalla + snackbar,
+  /// nunca con secretos en claro.
+  void _avisar(String mensaje) {
+    if (!mounted) return;
+    setState(() => _estado = mensaje);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(mensaje)),
+    );
+  }
+
   TextEditingController _ctrlClave(_Proveedor p) =>
       _clavesProveedor.putIfAbsent(p.baseUrl, TextEditingController.new);
 
@@ -138,8 +148,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
   Future<void> _guardarClaveProveedor(_Proveedor prov) async {
     final v = _ctrlClave(prov).text.trim();
     if (v.isEmpty) {
-      setState(() => _estado = prov.clave.isEmpty
-          ? 'Pegá la clave de ${prov.nombre} y tocá Guardar'
+      _avisar(prov.clave.isEmpty
+          ? 'Falta la clave de ${prov.nombre}: pegala y tocá Guardar'
           : 'La clave de ${prov.nombre} ya está guardada (${_mask(prov.clave)})');
       return;
     }
@@ -159,12 +169,15 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
       }
     }
     _a.agregarClave(v, nombre: prov.nombre);
-    await _a.guardar();
+    try {
+      await _a.guardar();
+    } catch (e) {
+      _avisar('No se pudo guardar la clave de ${prov.nombre}: $e');
+      return;
+    }
     if (mounted) {
-      setState(() {
-        _ctrlClave(prov).clear();
-        _estado = 'Clave de ${prov.nombre} guardada (${_mask(v)})';
-      });
+      _ctrlClave(prov).clear();
+      _avisar('Guardado: clave de ${prov.nombre} (${_mask(v)})');
     }
   }
 
@@ -172,9 +185,9 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     _a.perfilActivoId = p.id;
     await _a.guardar();
     if (mounted) {
-      setState(() => _estado = p.modelo.isEmpty
+      _avisar(p.modelo.isEmpty
           ? 'Modelo activo sin nombre: completalo con el lápiz'
-          : 'Modelo activo: ${p.modelo}');
+          : 'Guardado: modelo activo ${p.nombre} / ${p.modelo}');
     }
   }
 
@@ -218,9 +231,9 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     _a.perfilActivoId = p.id;
     await _a.guardar();
     if (mounted) {
-      setState(() => _estado = prov.clave.isEmpty
-          ? 'Modelo $modelo agregado a ${prov.nombre}: falta guardar su clave'
-          : 'Modelo $modelo agregado a ${prov.nombre} y activo');
+      _avisar(prov.clave.isEmpty
+          ? 'Guardado: modelo $modelo en ${prov.nombre}, falta su clave'
+          : 'Guardado: modelo $modelo en ${prov.nombre} y activo');
     }
   }
 
@@ -230,7 +243,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     if (modelo == null || !mounted) return;
     p.modelo = modelo;
     await _a.guardar();
-    if (mounted) setState(() => _estado = 'Modelo guardado: $modelo');
+    if (mounted) _avisar('Guardado: modelo $modelo');
   }
 
   Future<void> _borrarModelo(PerfilModelo p) async {
@@ -238,7 +251,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     _a.perfiles.remove(p);
     if (_a.perfilActivoId == p.id) _a.perfilActivoId = _a.perfiles.first.id;
     await _a.guardar();
-    if (mounted) setState(() => _estado = 'Modelo eliminado');
+    if (mounted) _avisar('Guardado: modelo eliminado');
   }
 
   Future<void> _agregarApi() async {
@@ -281,7 +294,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     if (ok == true && mounted) {
       final base = baseC.text.trim();
       if (base.isEmpty) {
-        setState(() => _estado = 'Falta la base URL del proveedor');
+        _avisar('Falta la base URL del proveedor: no se guardó');
       } else {
         final clave = claveC.text.trim();
         final p = PerfilModelo(
@@ -295,7 +308,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
         if (clave.isNotEmpty) _a.agregarClave(clave, nombre: p.nombre);
         await _a.guardar();
         if (mounted) {
-          setState(() => _estado = 'API ${p.nombre} agregada');
+          _avisar('Guardado: API ${p.nombre}'
+              '${p.modelo.isEmpty ? '' : ' / ${p.modelo}'}');
         }
       }
     }
@@ -357,6 +371,12 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     if (ok == true && mounted) {
       setState(
           () => _a.editarClave(c.id, nombre: nombreC.text, valor: valorC.text));
+      try {
+        await _a.guardar();
+        _avisar('Guardado: clave ${c.nombre.isEmpty ? _mask(c.valor) : c.nombre}');
+      } catch (e) {
+        _avisar('No se pudo guardar la clave: $e');
+      }
     }
     nombreC.dispose();
     valorC.dispose();
@@ -406,17 +426,37 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
   }
 
   Future<void> _guardarHf() async {
-    AjustesApi.instancia.hfToken = _hfToken.text.trim();
-    await AjustesApi.instancia.guardar();
-    if (mounted) setState(() => _estado = 'Token de HF guardado');
+    final token = _hfToken.text.trim();
+    if (token.isEmpty) {
+      _avisar('Falta el token de Hugging Face: no se guardó');
+      return;
+    }
+    AjustesApi.instancia.hfToken = token;
+    try {
+      await AjustesApi.instancia.guardar();
+      _avisar('Guardado: token de Hugging Face');
+    } catch (e) {
+      _avisar('No se pudo guardar el token de Hugging Face: $e');
+    }
   }
 
   Future<void> _guardarKaggle() async {
+    final usuario = _kaggleUser.text.trim();
+    final clave = _kaggleKey.text.trim();
+    if (usuario.isEmpty || clave.isEmpty) {
+      _avisar('Falta ${usuario.isEmpty ? 'el usuario' : 'la API key'} '
+          'de Kaggle: no se guardó');
+      return;
+    }
     AjustesApi.instancia
-      ..kaggleUser = _kaggleUser.text.trim()
-      ..kaggleKey = _kaggleKey.text.trim();
-    await AjustesApi.instancia.guardar();
-    if (mounted) setState(() => _estado = 'Cuenta Kaggle guardada');
+      ..kaggleUser = usuario
+      ..kaggleKey = clave;
+    try {
+      await AjustesApi.instancia.guardar();
+      _avisar('Guardado: Kaggle ($usuario)');
+    } catch (e) {
+      _avisar('No se pudo guardar Kaggle: $e');
+    }
   }
 
   /// Llaves OAuth de Colab (guía: «Secret / token de acceso»). El
@@ -427,18 +467,21 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     final id = _colabId.text.trim();
     final secret = _colabSecret.text.trim();
     if (id.isEmpty != secret.isEmpty) {
-      setState(() => _estado =
-          'Colab necesita Client ID y secret juntos (o los dos vacíos)');
+      _avisar(
+          'Colab necesita Client ID y secret juntos (o los dos vacíos): '
+          'no se guardó');
       return;
     }
     Settings.instance
       ..colabClientId = id
       ..colabClientSecret = secret;
-    await Settings.instance.save();
-    if (mounted) {
-      setState(() => _estado = id.isEmpty
-          ? 'Llaves de Colab borradas'
-          : 'Secret de Colab guardado (${_mask(secret)})');
+    try {
+      await Settings.instance.save();
+      _avisar(id.isEmpty
+          ? 'Guardado: llaves de Colab borradas'
+          : 'Guardado: Colab (secret ${_mask(secret)})');
+    } catch (e) {
+      _avisar('No se pudo guardar Colab: $e');
     }
   }
 
@@ -451,7 +494,10 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
       final sel = s.tema == valor;
       return Expanded(
         child: InkWell(
-          onTap: () => s.setTema(valor),
+          onTap: () async {
+            await s.setTema(valor);
+            _avisar('Guardado: tema $titulo');
+          },
           borderRadius: BorderRadius.circular(12),
           child: Container(
             padding: const EdgeInsets.all(14),
