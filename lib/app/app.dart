@@ -97,7 +97,7 @@ class _ShellState extends State<Shell> {
               ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: Image.asset('assets/icon.png',
-                    width: 52, height: 52, fit: BoxFit.cover),
+                    width: 52, height: 52, fit: BoxFit.contain),
               ),
               const SizedBox(height: 20),
               for (var i = 0; i < _secciones.length; i++)

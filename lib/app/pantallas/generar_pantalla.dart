@@ -1444,7 +1444,7 @@ class _GenerarPantallaState extends State<GenerarPantalla>
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: Image.asset('assets/icon.png',
-                width: 40, height: 40, fit: BoxFit.cover),
+                width: 40, height: 40, fit: BoxFit.contain),
           ),
           const SizedBox(width: 10),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
