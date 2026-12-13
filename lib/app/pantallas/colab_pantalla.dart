@@ -112,6 +112,9 @@ class ColabPantalla extends StatelessWidget {
           ),
           const Spacer(),
           FilledButton.icon(
+            style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2456C8),
+                foregroundColor: Colors.white),
             onPressed: () => showColabDialog(context),
             icon: const Icon(Icons.add_rounded),
             label: const Text('Nuevo runtime'),
@@ -159,7 +162,10 @@ class ColabPantalla extends StatelessWidget {
           const SizedBox(height: 12),
           Row(children: [
             Expanded(
-              child: FilledButton.tonalIcon(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    backgroundColor: cs.surfaceContainerHigh,
+                    foregroundColor: cs.onSurface),
                 onPressed: () => showColabDialog(context),
                 icon: const Icon(Icons.refresh_rounded),
                 label: const Text('Reiniciar runtime'),
@@ -168,11 +174,17 @@ class ColabPantalla extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: OutlinedButton.icon(
+                // Sin runtime conectado no hay nada que desconectar:
+                // deshabilitado, pero con el rojo de la guía atenuado.
                 onPressed: null,
                 icon: const Icon(Icons.link_off_rounded),
                 label: const Text('Desconectar'),
                 style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.redAccent),
+                    foregroundColor: Colors.redAccent,
+                    disabledForegroundColor:
+                        Colors.redAccent.withValues(alpha: 0.55),
+                    side: BorderSide(
+                        color: Colors.redAccent.withValues(alpha: 0.55))),
               ),
             ),
           ]),
@@ -197,6 +209,9 @@ class ColabPantalla extends StatelessWidget {
               const Text('Desconectado'),
               const SizedBox(width: 12),
               OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF4F8CFF),
+                    side: const BorderSide(color: Color(0xFF4F8CFF))),
                 onPressed: () => showColabDialog(context),
                 icon: const Icon(Icons.play_arrow_rounded),
                 label: const Text('Conectar'),
@@ -222,6 +237,21 @@ class ColabPantalla extends StatelessWidget {
               style: TextStyle(fontFamily: 'monospace', fontSize: 12),
             ),
           ),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: Text(
+                  'Última actualización: — · Sin auto-refresh '
+                  '(sin conexión)',
+                  style: TextStyle(
+                      fontSize: 12, color: cs.onSurfaceVariant)),
+            ),
+            Text('Logs en vivo',
+                style:
+                    TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            // Sin runtime conectado no hay logs en vivo que seguir.
+            const Switch(value: false, onChanged: null),
+          ]),
           if (scripts.isNotEmpty) ...[
             const SizedBox(height: 20),
             const Text('Scripts (.py)',
