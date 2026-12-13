@@ -228,8 +228,7 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
               leading: const Icon(Icons.description_outlined),
               title: Text(e.key,
                   style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('${e.value.$1} · split ${_rSplit.text} · '
-                  'bloque ${_rBloque.text} · ${_rMb.text} MB'),
+              subtitle: Text('${e.value.$1} · idioma: Español · split ${_rSplit.text}'),
               trailing: FilledButton(
                 onPressed: _ocupado
                     ? null
@@ -246,8 +245,11 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
             ),
           ),
       const SizedBox(height: 8),
-      Card(
-        child: Padding(
+      ExpansionTile(
+        title: const Text('Rango de descarga y opciones'),
+        subtitle: Text('bloque ${_rBloque.text} · ${_rMb.text} MB · split ${_rSplit.text}'),
+        children: [
+          Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -356,7 +358,8 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
                   label: const Text('Traer bloque'),
                 ),
               ]),
-        ),
+          ),
+        ],
       ),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
