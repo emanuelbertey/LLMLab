@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:lmmlab/dataset/filtro.dart';
 import 'package:lmmlab/dataset/generador.dart';
 import 'package:lmmlab/dataset/modelo.dart';
@@ -43,7 +45,8 @@ void main() {
   test('filtra contaminación por n-gramas', () {
     final filas = [
       const FilaDataset(instruccion: 'q', salida: 'el gato duerme en la casa'),
-      const FilaDataset(instruccion: 'q', salida: 'un perro corre por el campo'),
+      const FilaDataset(
+          instruccion: 'q', salida: 'un perro corre por el campo'),
     ];
     final r = FiltroDataset.contaminacion(
       filas,
@@ -89,8 +92,7 @@ void main() {
   test('detector de idioma', () {
     expect(DetectorIdioma.detectar('El gato duerme en la casa de mi abuela'),
         'es');
-    expect(DetectorIdioma.detectar('The cat is sleeping in the house'),
-        'en');
+    expect(DetectorIdioma.detectar('The cat is sleeping in the house'), 'en');
     expect(DetectorIdioma.detectar(''), '?');
   });
 
@@ -116,8 +118,8 @@ void main() {
   });
 
   test('parseo flujo: entrada JSON + flujo JSON', () {
-    final vars = ParseoFlujo.parsearEntrada(
-        '{"premisa": "hola", "personaje": "Mara"}');
+    final vars =
+        ParseoFlujo.parsearEntrada('{"premisa": "hola", "personaje": "Mara"}');
     expect(ParseoFlujo.expandir('Hola {personaje}', vars), 'Hola Mara');
     final fila = ParseoFlujo.desdeFlujo(vars,
         '{"instruction": "Sobre {premisa}", "output": "borrador", "extra": 7}');
@@ -130,6 +132,37 @@ void main() {
     expect(conModelo.salida, 'del modelo');
     expect(() => ParseoFlujo.parsearEntrada('[1,2]'),
         throwsA(isA<FormatException>()));
+  });
+
+  test('traerFilas pagina offset/length y corta en hasta', () async {
+    final pedidos = <String>[];
+    final svc = ServicioRangosHf(client: MockClient((req) async {
+      pedidos.add('${req.url.queryParameters['offset']}'
+          '/${req.url.queryParameters['length']}'
+          '/${req.url.queryParameters['split']}');
+      final offset = int.parse(req.url.queryParameters['offset']!);
+      final length = int.parse(req.url.queryParameters['length']!);
+      // Dataset de 250 filas: la última página viene corta.
+      final n = (250 - offset).clamp(0, length);
+      return http.Response(
+          jsonEncode({
+            'rows': [
+              for (var i = 0; i < n; i++)
+                {
+                  'row': {'title': 'T${offset + i}', 'text': 'texto'}
+                },
+            ],
+          }),
+          200);
+    }));
+    final r = await svc.traerFilas(
+        dataset: 'x/y', split: 'test', desde: 100, hasta: 1000);
+    expect(pedidos, ['100/100/test', '200/100/test']);
+    expect(r.filas.length, 150);
+    expect(r.filas.first.instruccion, 'T100');
+    expect(r.agotado, isTrue);
+    await expectLater(svc.traerFilas(dataset: 'x/y', desde: 5, hasta: 5),
+        throwsArgumentError);
   });
 
   test('la pass de sesión vive en memoria y se puede olvidar', () {

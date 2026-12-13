@@ -23,7 +23,7 @@ class DatasetsPantalla extends StatefulWidget {
 class _DatasetsPantallaState extends State<DatasetsPantalla> {
   String? _ruta;
   List<FilaDataset> _filas = const [];
-  String _estado = 'Abrí un JSONL/TXT o traé un bloque por rango';
+  String _estado = 'Abrí un JSONL/TXT o descargá filas por rango';
   bool _ocupado = false;
 
   // --- Bajar por rango ---
@@ -39,6 +39,11 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
   final _rSplit = TextEditingController(text: 'train');
   final _rBloque = TextEditingController(text: '0');
   final _rMb = TextEditingController(text: '3');
+  // Rango de filas visible (guía): desde/hasta + slider + split.
+  final _rDesde = TextEditingController(text: '0');
+  final _rHasta = TextEditingController(text: '1000');
+  RangeValues _rango = const RangeValues(0, 1000);
+  static const _rangoMax = 5000.0;
 
   @override
   void dispose() {
@@ -47,6 +52,8 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
     _rSplit.dispose();
     _rBloque.dispose();
     _rMb.dispose();
+    _rDesde.dispose();
+    _rHasta.dispose();
     super.dispose();
   }
 
@@ -78,6 +85,7 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
           '${meta == null ? '' : '\n${meta.descripcion}'}';
     });
   }
+
   /// Guarda SIEMPRE preguntando el destino: nunca escribe en un archivo
   /// elegido por la app. Si el destino termina en `.json` se escribe un
   /// solo documento JSON; si no, JSONL. Los dos llevan metadato llmlab.
@@ -92,8 +100,8 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
       destino = await FilePicker.platform.saveFile(
         dialogTitle: 'Guardar como…',
         fileName: nombre,
-        bytes: Uint8List.fromList(utf8.encode(
-            RepositorioDataset.textoJsonl(filas, origin: 'datasets'))),
+        bytes: Uint8List.fromList(utf8
+            .encode(RepositorioDataset.textoJsonl(filas, origin: 'datasets'))),
       );
     } else {
       destino = await FilePicker.platform.saveFile(
@@ -105,8 +113,7 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
           await RepositorioDataset.escribirJson(destino, filas,
               origin: 'datasets');
         } else {
-          await RepositorioDataset.escribir(destino, filas,
-              origin: 'datasets');
+          await RepositorioDataset.escribir(destino, filas, origin: 'datasets');
         }
       }
     }
@@ -148,13 +155,14 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
           if (mounted) {
             setState(() => _estado =
                 'Bloque $bloque: $filas filas · ${(bytes / 1048576).toStringAsFixed(2)} MB '
-                '(saltados ${(saltados / 1048576).toStringAsFixed(1)} MB)…');
+                    '(saltados ${(saltados / 1048576).toStringAsFixed(1)} MB)…');
           }
         },
       );
       if (!mounted) return;
       final meta = LlmLabJson.fromRows([for (final f in r.filas) f.toJson()])
-          .copyWith(origin: 'range', generator: '${_rDataset.text} · bloque $bloque');
+          .copyWith(
+              origin: 'range', generator: '${_rDataset.text} · bloque $bloque');
       setState(() {
         _ruta = null;
         _filas = r.filas;
@@ -176,6 +184,76 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
     }
   }
 
+  /// Descarga las filas [desde, hasta) del split elegido (guía).
+  Future<void> _traerFilas() async {
+    final desde = int.tryParse(_rDesde.text.trim());
+    final hasta = int.tryParse(_rHasta.text.trim());
+    if (desde == null || hasta == null || desde < 0 || hasta <= desde) {
+      setState(() => _estado = 'Rango inválido: desde >= 0 y hasta > desde');
+      return;
+    }
+    if (hasta - desde > 10000) {
+      setState(() =>
+          _estado = 'Rango demasiado grande: máximo 10000 filas por descarga');
+      return;
+    }
+    final svc = ServicioRangosHf();
+    setState(() {
+      _ocupado = true;
+      _estado = 'Descargando filas $desde–$hasta de ${_rDataset.text}…';
+    });
+    try {
+      final r = await svc.traerFilas(
+        dataset: _rDataset.text,
+        config: _rConfig.text,
+        split: _rSplit.text,
+        desde: desde,
+        hasta: hasta,
+        token: AjustesApi.instancia.hfToken,
+        progreso: (filas, bytes, _) {
+          if (mounted) {
+            setState(() =>
+                _estado = 'Filas $desde–$hasta: $filas/${hasta - desde} · '
+                    '${(bytes / 1048576).toStringAsFixed(2)} MB…');
+          }
+        },
+      );
+      if (!mounted) return;
+      final meta = LlmLabJson.fromRows([for (final f in r.filas) f.toJson()])
+          .copyWith(
+              origin: 'range',
+              generator: '${_rDataset.text} · filas $desde–$hasta');
+      setState(() {
+        _ruta = null;
+        _filas = r.filas;
+        _ocupado = false;
+        _estado = 'Filas $desde–${desde + r.filas.length}: '
+            '${r.filas.length} filas · '
+            '${(r.bytes / 1048576).toStringAsFixed(2)} MB'
+            '${r.agotado ? ' (fin del dataset)' : ''} · en memoria, sin guardar'
+            '\n${meta.descripcion}';
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _ocupado = false;
+          _estado = 'ERROR descargando filas: $e';
+        });
+      }
+    } finally {
+      svc.cerrar();
+    }
+  }
+
+  void _desdeTexto() {
+    final d = int.tryParse(_rDesde.text.trim());
+    final h = int.tryParse(_rHasta.text.trim());
+    if (d == null || h == null || d < 0 || h <= d) return;
+    setState(() => _rango = RangeValues(
+        d.clamp(0, _rangoMax.toInt()).toDouble(),
+        h.clamp(0, _rangoMax.toInt()).toDouble()));
+  }
+
   Future<void> _contaminacion() async {
     final filas = _filas;
     if (filas.isEmpty) return;
@@ -184,13 +262,12 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
     setState(() => _ocupado = true);
     final corpus = <String>[];
     for (final r in corpusRutas) {
-      corpus.addAll(await RepositorioDataset.leer(r).then(
-          (v) => v.map((f) => f.texto).toList()));
+      corpus.addAll(await RepositorioDataset.leer(r)
+          .then((v) => v.map((f) => f.texto).toList()));
     }
     final r = FiltroDataset.contaminacion(filas, corpus);
     setState(() => _ocupado = false);
-    await _guardar('limpio',
-        r.limpias); // guarda y actualiza el estado
+    await _guardar('limpio', r.limpias); // guarda y actualiza el estado
     if (!mounted) return;
     setState(() => _estado =
         '${r.quitadas} filas contaminadas quitadas · ${r.limpias.length} quedan');
@@ -221,6 +298,100 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
         },
       ),
       const SizedBox(height: 12),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                const Text('Descargar filas: desde',
+                    style: TextStyle(fontSize: 16)),
+                SizedBox(
+                  width: 76,
+                  child: TextField(
+                    controller: _rDesde,
+                    enabled: !_ocupado,
+                    keyboardType: TextInputType.number,
+                    textAlign: TextAlign.center,
+                    decoration: const InputDecoration(
+                        isDense: true, border: OutlineInputBorder()),
+                    onChanged: (_) => _desdeTexto(),
+                  ),
+                ),
+                const Text('hasta', style: TextStyle(fontSize: 16)),
+                SizedBox(
+                  width: 76,
+                  child: TextField(
+                    controller: _rHasta,
+                    enabled: !_ocupado,
+                    keyboardType: TextInputType.number,
+                    textAlign: TextAlign.center,
+                    decoration: const InputDecoration(
+                        isDense: true, border: OutlineInputBorder()),
+                    onChanged: (_) => _desdeTexto(),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                const Text('Split:',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                DropdownButton<String>(
+                  value: const ['train', 'test'].contains(_rSplit.text)
+                      ? _rSplit.text
+                      : null,
+                  hint: Text(_rSplit.text),
+                  items: const [
+                    DropdownMenuItem(value: 'train', child: Text('train')),
+                    DropdownMenuItem(value: 'test', child: Text('test')),
+                  ],
+                  onChanged: _ocupado
+                      ? null
+                      : (v) {
+                          if (v != null) {
+                            setState(() => _rSplit.text = v);
+                          }
+                        },
+                ),
+              ],
+            ),
+            Row(children: [
+              Expanded(
+                child: RangeSlider(
+                  values: _rango,
+                  min: 0,
+                  max: _rangoMax,
+                  labels: RangeLabels(
+                      '${_rango.start.round()}', '${_rango.end.round()}'),
+                  onChanged: _ocupado
+                      ? null
+                      : (v) => setState(() {
+                            // Sin divisions (slider liso como la guía),
+                            // pero salta de a 100 filas.
+                            final d = (v.start / 100).round() * 100.0;
+                            var h = (v.end / 100).round() * 100.0;
+                            if (h <= d) h = d + 100;
+                            _rango = RangeValues(d, h);
+                            _rDesde.text = '${d.round()}';
+                            _rHasta.text = '${h.round()}';
+                          }),
+                ),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2F6BFF),
+                    foregroundColor: Colors.white),
+                onPressed: _ocupado ? null : _traerFilas,
+                child: const Text('Descargar filas'),
+              ),
+            ]),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 4),
       for (final e in _fuentes.entries)
         if (e.key != 'Personalizado')
           Card(
@@ -228,8 +399,12 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
               leading: const Icon(Icons.description_outlined),
               title: Text(e.key,
                   style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('${e.value.$1} · idioma: Español · split ${_rSplit.text}'),
+              subtitle: Text(
+                  '${e.value.$1} · idioma: Español · split ${_rSplit.text}'),
               trailing: FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2F6BFF),
+                    foregroundColor: Colors.white),
                 onPressed: _ocupado
                     ? null
                     : () {
@@ -238,7 +413,7 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
                           _rDataset.text = e.value.$1;
                           _rConfig.text = e.value.$2;
                         });
-                        _traerRango();
+                        _traerFilas();
                       },
                 child: const Text('Descargar'),
               ),
@@ -246,118 +421,123 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
           ),
       const SizedBox(height: 8),
       ExpansionTile(
-        title: const Text('Rango de descarga y opciones'),
-        subtitle: Text('bloque ${_rBloque.text} · ${_rMb.text} MB · split ${_rSplit.text}'),
+        title: const Text('Opciones: bloque por MB y dataset personalizado'),
+        subtitle: Text(
+            'bloque ${_rBloque.text} · ${_rMb.text} MB · split ${_rSplit.text}'),
         children: [
           Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Descargar filas: bloque ${_rBloque.text} · ${_rMb.text} MB por bloque',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                Slider(
-                  value: (double.tryParse(_rBloque.text) ?? 0).clamp(0, 20),
-                  min: 0, max: 20, divisions: 20,
-                  label: 'Bloque ${_rBloque.text}',
-                  onChanged: _ocupado ? null : (v) => setState(
-                      () => _rBloque.text = v.round().toString()),
+            padding: const EdgeInsets.all(12),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                  'Descargar filas: bloque ${_rBloque.text} · ${_rMb.text} MB por bloque',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              Slider(
+                value: (double.tryParse(_rBloque.text) ?? 0).clamp(0, 20),
+                min: 0,
+                max: 20,
+                divisions: 20,
+                label: 'Bloque ${_rBloque.text}',
+                onChanged: _ocupado
+                    ? null
+                    : (v) =>
+                        setState(() => _rBloque.text = v.round().toString()),
+              ),
+              const Text('Bajar por rango',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              const Text(
+                  'Pide un bloque de MB del dataset en streaming, sin '
+                  'bajarlo entero. El bloque 0 es el primer tramo; el N '
+                  'saltea los N anteriores.',
+                  style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 8),
+              DropdownButton<String>(
+                value: _fuente,
+                isExpanded: true,
+                items: [
+                  for (final nombre in _fuentes.keys)
+                    DropdownMenuItem(value: nombre, child: Text(nombre)),
+                ],
+                onChanged: _ocupado
+                    ? null
+                    : (v) {
+                        if (v == null) return;
+                        final (ds, cfg) = _fuentes[v]!;
+                        setState(() {
+                          _fuente = v;
+                          _rDataset.text = ds;
+                          _rConfig.text = cfg;
+                        });
+                      },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _rDataset,
+                enabled: !_ocupado,
+                decoration: const InputDecoration(
+                    labelText: 'Dataset (owner/nombre)',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _rConfig,
+                    enabled: !_ocupado,
+                    decoration: const InputDecoration(
+                        labelText: 'Config (vacío = default)',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                  ),
                 ),
-                const Text('Bajar por rango',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 4),
-                const Text(
-                    'Pide un bloque de MB del dataset en streaming, sin '
-                    'bajarlo entero. El bloque 0 es el primer tramo; el N '
-                    'saltea los N anteriores.',
-                    style: TextStyle(fontSize: 12)),
-                const SizedBox(height: 8),
-                DropdownButton<String>(
-                  value: _fuente,
-                  isExpanded: true,
-                  items: [
-                    for (final nombre in _fuentes.keys)
-                      DropdownMenuItem(value: nombre, child: Text(nombre)),
-                  ],
-                  onChanged: _ocupado
-                      ? null
-                      : (v) {
-                          if (v == null) return;
-                          final (ds, cfg) = _fuentes[v]!;
-                          setState(() {
-                            _fuente = v;
-                            _rDataset.text = ds;
-                            _rConfig.text = cfg;
-                          });
-                        },
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _rDataset,
-                  enabled: !_ocupado,
-                  decoration: const InputDecoration(
-                      labelText: 'Dataset (owner/nombre)',
-                      border: OutlineInputBorder(),
-                      isDense: true),
-                ),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _rConfig,
-                      enabled: !_ocupado,
-                      decoration: const InputDecoration(
-                          labelText: 'Config (vacío = default)',
-                          border: OutlineInputBorder(),
-                          isDense: true),
-                    ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _rSplit,
+                    enabled: !_ocupado,
+                    decoration: const InputDecoration(
+                        labelText: 'Split',
+                        border: OutlineInputBorder(),
+                        isDense: true),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _rSplit,
-                      enabled: !_ocupado,
-                      decoration: const InputDecoration(
-                          labelText: 'Split',
-                          border: OutlineInputBorder(),
-                          isDense: true),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _rBloque,
-                      enabled: !_ocupado,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                          labelText: 'Bloque N',
-                          border: OutlineInputBorder(),
-                          isDense: true),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _rMb,
-                      enabled: !_ocupado,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                          labelText: 'MB por bloque',
-                          border: OutlineInputBorder(),
-                          isDense: true),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: _ocupado ? null : _traerRango,
-                  icon: const Icon(Icons.download_rounded),
-                  label: const Text('Traer bloque'),
                 ),
               ]),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _rBloque,
+                    enabled: !_ocupado,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                        labelText: 'Bloque N',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _rMb,
+                    enabled: !_ocupado,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                        labelText: 'MB por bloque',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              FilledButton.icon(
+                onPressed: _ocupado ? null : _traerRango,
+                icon: const Icon(Icons.download_rounded),
+                label: const Text('Traer bloque'),
+              ),
+            ]),
           ),
         ],
       ),
@@ -369,14 +549,15 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
           label: const Text('Abrir archivo'),
         ),
         OutlinedButton.icon(
-          onPressed: _filas.isEmpty ? null : () => _guardar('limpio', FiltroDataset.limpiar(_filas)),
+          onPressed: _filas.isEmpty
+              ? null
+              : () => _guardar('limpio', FiltroDataset.limpiar(_filas)),
           icon: const Icon(Icons.cleaning_services_rounded),
           label: const Text('Quitar vacías/duplicadas'),
         ),
         OutlinedButton.icon(
-          onPressed: _filas.isEmpty || _ocupado
-              ? null
-              : () => _guardar('', _filas),
+          onPressed:
+              _filas.isEmpty || _ocupado ? null : () => _guardar('', _filas),
           icon: const Icon(Icons.save_alt_rounded),
           label: const Text('Guardar como…'),
         ),
@@ -394,7 +575,8 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
             child: Wrap(spacing: 16, runSpacing: 4, children: [
               for (final e in st.entries)
                 Text('${e.key}: ${e.value}',
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                    style:
+                        const TextStyle(fontFamily: 'monospace', fontSize: 12)),
             ]),
           ),
         ),
@@ -418,10 +600,8 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
                       : f.instruccion,
               maxLines: 1,
               overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-              f.isChat ? f.messageFrom('assistant') : f.salida,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis),
+          subtitle: Text(f.isChat ? f.messageFrom('assistant') : f.salida,
+              maxLines: 2, overflow: TextOverflow.ellipsis),
         ),
     ]);
   }

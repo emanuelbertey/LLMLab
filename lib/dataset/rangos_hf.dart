@@ -44,7 +44,8 @@ class ServicioRangosHf {
     final titulo = fila['title'];
     final texto = fila['text'];
     if (titulo != null && texto != null) return '--- $titulo ---\n$texto\n\n';
-    final t = fila['text'] ?? fila['output'] ?? fila['response'] ?? fila['salida'];
+    final t =
+        fila['text'] ?? fila['output'] ?? fila['response'] ?? fila['salida'];
     if (t != null) return '$t\n\n';
     return jsonEncode(fila);
   }
@@ -67,6 +68,90 @@ class ServicioRangosHf {
       salida: '$texto',
       extra: extra,
     );
+  }
+
+  /// Una página de filas crudas del datasets-server (`/rows`).
+  Future<List<Map<String, Object?>>> _pagina({
+    required String dataset,
+    String? config,
+    required String split,
+    required int offset,
+    required int length,
+    String? token,
+  }) async {
+    final params = <String, String>{
+      'dataset': dataset.trim(),
+      'split': split.trim().isEmpty ? 'train' : split.trim(),
+      'offset': '$offset',
+      'length': '$length',
+    };
+    if (config != null && config.trim().isNotEmpty) {
+      params['config'] = config.trim();
+    }
+    final uri = Uri.https('datasets-server.huggingface.co', '/rows', params);
+    final r = await _client.get(uri, headers: {
+      if (token != null && token.trim().isNotEmpty)
+        'Authorization': 'Bearer ${token.trim()}',
+    }).timeout(const Duration(seconds: 60));
+    if (r.statusCode != 200) {
+      final cuerpo = r.body.length > 300 ? r.body.substring(0, 300) : r.body;
+      throw StateError('datasets-server HTTP ${r.statusCode}: $cuerpo');
+    }
+    final m = jsonDecode(r.body) as Map<String, Object?>;
+    final rows = (m['rows'] as List?) ?? const [];
+    return [
+      for (final item in rows)
+        ((item as Map)['row'] as Map).cast<String, Object?>(),
+    ];
+  }
+
+  /// Trae las filas `[desde, hasta)` del split, paginando de a 100
+  /// (máximo del datasets-server). `agotado` si el dataset se terminó
+  /// antes de llegar a `hasta`.
+  Future<ResultadoRango> traerFilas({
+    required String dataset,
+    String? config,
+    String split = 'train',
+    required int desde,
+    required int hasta,
+    String? token,
+    void Function(int filas, int bytes, int saltados)? progreso,
+  }) async {
+    if (dataset.trim().isEmpty) {
+      throw ArgumentError('dataset vacío');
+    }
+    if (desde < 0) throw ArgumentError('desde debe ser >= 0');
+    if (hasta <= desde) throw ArgumentError('hasta debe ser > desde');
+    final filas = <FilaDataset>[];
+    var bytes = 0;
+    var offset = desde;
+    while (offset < hasta) {
+      final length = (hasta - offset).clamp(1, 100);
+      final rows = await _pagina(
+        dataset: dataset,
+        config: config,
+        split: split,
+        offset: offset,
+        length: length,
+        token: token,
+      );
+      if (rows.isEmpty) {
+        return ResultadoRango(
+            filas: filas, bytes: bytes, bytesSaltados: 0, agotado: true);
+      }
+      for (final row in rows) {
+        bytes += bytesDeFila(row);
+        filas.add(filaDe(row));
+      }
+      offset += rows.length;
+      progreso?.call(filas.length, bytes, 0);
+      if (rows.length < length) {
+        return ResultadoRango(
+            filas: filas, bytes: bytes, bytesSaltados: 0, agotado: true);
+      }
+    }
+    return ResultadoRango(
+        filas: filas, bytes: bytes, bytesSaltados: 0, agotado: false);
   }
 
   Future<ResultadoRango> traerBloque({
@@ -92,33 +177,19 @@ class ServicioRangosHf {
     var bytes = 0;
 
     while (true) {
-      final params = <String, String>{
-        'dataset': dataset.trim(),
-        'split': split.trim().isEmpty ? 'train' : split.trim(),
-        'offset': '$offset',
-        'length': '100',
-      };
-      if (config != null && config.trim().isNotEmpty) {
-        params['config'] = config.trim();
-      }
-      final uri = Uri.https('datasets-server.huggingface.co', '/rows', params);
-      final r = await _client.get(uri, headers: {
-        if (token != null && token.trim().isNotEmpty)
-          'Authorization': 'Bearer ${token.trim()}',
-      }).timeout(const Duration(seconds: 60));
-      if (r.statusCode != 200) {
-        final cuerpo = r.body.length > 300 ? r.body.substring(0, 300) : r.body;
-        throw StateError('datasets-server HTTP ${r.statusCode}: $cuerpo');
-      }
-      final m = jsonDecode(r.body) as Map<String, Object?>;
-      final rows = (m['rows'] as List?) ?? const [];
+      final rows = await _pagina(
+        dataset: dataset,
+        config: config,
+        split: split,
+        offset: offset,
+        length: 100,
+        token: token,
+      );
       if (rows.isEmpty) {
         return ResultadoRango(
             filas: filas, bytes: bytes, bytesSaltados: saltados, agotado: true);
       }
-      for (final item in rows) {
-        final row =
-            ((item as Map)['row'] as Map).cast<String, Object?>();
+      for (final row in rows) {
         final tam = bytesDeFila(row);
         if (saltados < aSaltar) {
           saltados += tam;
@@ -132,7 +203,10 @@ class ServicioRangosHf {
         }
         if (bytes + tam > objetivo) {
           return ResultadoRango(
-              filas: filas, bytes: bytes, bytesSaltados: saltados, agotado: false);
+              filas: filas,
+              bytes: bytes,
+              bytesSaltados: saltados,
+              agotado: false);
         }
         filas.add(filaDe(row));
         bytes += tam;
