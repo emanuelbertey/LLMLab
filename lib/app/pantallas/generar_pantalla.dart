@@ -1661,22 +1661,76 @@ class GenerarPantallaState extends State<GenerarPantalla>
   }
 
   Widget _tabVista() {
+    final cs = Theme.of(context).colorScheme;
+    // Mismo lenguaje visual que Crear/Ejemplos (referencia_uno): panel
+    // redondeado con borde, título grande y conteo con pill azul. No hay
+    // guía propia de Vista previa; el conteo es el real en memoria.
+    Widget encabezado() => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              const Text('Vista previa',
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+              const SizedBox(width: 6),
+              Tooltip(
+                message: 'Lo generado vive en memoria hasta que lo '
+                    'guardes en disco; nada se guarda solo.',
+                child: Icon(Icons.info_outline_rounded,
+                    size: 18, color: cs.onSurfaceVariant),
+              ),
+              const Spacer(),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2F6BFF),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text('${_generadas.length} filas',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold)),
+              ),
+            ]),
+            const SizedBox(height: 6),
+            const Text(
+                'Revisá y editá lo generado antes de guardarlo en disco.',
+                style: TextStyle(fontSize: 13)),
+          ],
+        );
+    Widget panel(List<Widget> hijos) => Container(
+          margin: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: cs.outlineVariant),
+          ),
+          child: ListView(padding: const EdgeInsets.all(16), children: hijos),
+        );
     if (_generadas.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Text(
-              'Todavía nada generado.\nUsá la pestaña Chat o Crear y tocá Generar.',
-              textAlign: TextAlign.center),
-        ),
-      );
+      return panel([
+        encabezado(),
+        const SizedBox(height: 48),
+        Icon(Icons.visibility_outlined, size: 44, color: cs.onSurfaceVariant),
+        const SizedBox(height: 12),
+        const Text('Todavía nada generado.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        Text('Usá la pestaña Chat o Crear y tocá Generar ahora.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+      ]);
     }
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      Text('${_generadas.length} filas en memoria (sin guardar todavía)',
-          style: const TextStyle(fontWeight: FontWeight.bold)),
-      const SizedBox(height: 8),
+    return panel([
+      encabezado(),
+      const SizedBox(height: 14),
       Wrap(spacing: 8, runSpacing: 8, children: [
         FilledButton.icon(
+          style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF2F6BFF),
+              foregroundColor: Colors.white),
           onPressed: _guardarComo,
           icon: const Icon(Icons.save_alt_rounded),
           label: const Text('Guardar en disco…'),
@@ -1691,70 +1745,75 @@ class GenerarPantallaState extends State<GenerarPantalla>
           label: const Text('Quitar todas'),
         ),
       ]),
-      const SizedBox(height: 8),
+      const SizedBox(height: 12),
       for (var i = 0; i < _generadas.length; i++) ...[
-        ListTile(
-          dense: true,
-          leading: _generadas[i].isChat
-              ? const Icon(Icons.chat_bubble_outline_rounded, size: 18)
-              : null,
-          title: Text(
-              _generadas[i].isChat
-                  ? '${_generadas[i].messages.length} mensajes · '
-                      '${_generadas[i].messages.map((m) => m['role']).join(' → ')}'
-                  : _generadas[i].instruccion,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis),
-          subtitle: Text(
-              _generadas[i].isChat
-                  ? _generadas[i].messageFrom('assistant')
-                  : _generadas[i].salida,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis),
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            IconButton(
-              tooltip: 'Editar',
-              icon: const Icon(Icons.edit_rounded, size: 18),
-              onPressed: () => _editarGenerada(i),
-            ),
-            IconButton(
-              tooltip: 'Quitar',
-              icon: const Icon(Icons.delete_outline_rounded, size: 18),
-              onPressed: () => _quitarGenerada(i),
-            ),
-          ]),
-        ),
-        if (_editando == i)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Column(children: [
-              TextField(
-                controller: _editorTexto,
-                minLines: 3,
-                maxLines: 10,
-                decoration: InputDecoration(
-                    labelText: _generadas[i].isChat
-                        ? 'respuesta del assistant'
-                        : 'salida',
-                    border: const OutlineInputBorder(),
-                    isDense: true),
-              ),
-              const SizedBox(height: 4),
-              Row(children: [
-                FilledButton.tonalIcon(
-                  onPressed: () => _aplicarEdicion(i),
-                  icon: const Icon(Icons.check_rounded),
-                  label: const Text('Aplicar'),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Column(children: [
+            ListTile(
+              dense: true,
+              leading: _generadas[i].isChat
+                  ? const Icon(Icons.chat_bubble_outline_rounded, size: 18)
+                  : null,
+              title: Text(
+                  _generadas[i].isChat
+                      ? '${_generadas[i].messages.length} mensajes · '
+                          '${_generadas[i].messages.map((m) => m['role']).join(' → ')}'
+                      : _generadas[i].instruccion,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                  _generadas[i].isChat
+                      ? _generadas[i].messageFrom('assistant')
+                      : _generadas[i].salida,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                  tooltip: 'Editar',
+                  icon: const Icon(Icons.edit_rounded, size: 18),
+                  onPressed: () => _editarGenerada(i),
                 ),
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: () => setState(() => _editando = null),
-                  child: const Text('Cancelar'),
+                IconButton(
+                  tooltip: 'Quitar',
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  onPressed: () => _quitarGenerada(i),
                 ),
               ]),
-            ]),
-          ),
-        const Divider(height: 1),
+            ),
+            if (_editando == i)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: Column(children: [
+                  TextField(
+                    controller: _editorTexto,
+                    minLines: 3,
+                    maxLines: 10,
+                    decoration: InputDecoration(
+                        labelText: _generadas[i].isChat
+                            ? 'respuesta del assistant'
+                            : 'salida',
+                        border: const OutlineInputBorder(),
+                        isDense: true),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(children: [
+                    FilledButton.tonalIcon(
+                      onPressed: () => _aplicarEdicion(i),
+                      icon: const Icon(Icons.check_rounded),
+                      label: const Text('Aplicar'),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: () => setState(() => _editando = null),
+                      child: const Text('Cancelar'),
+                    ),
+                  ]),
+                ]),
+              ),
+          ]),
+        ),
+        const SizedBox(height: 10),
       ],
     ]);
   }
