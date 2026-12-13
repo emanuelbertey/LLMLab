@@ -89,6 +89,24 @@ void main() {
     expect(r.avisos, greaterThanOrEqualTo(2)); // duplicada + idioma en
   });
 
+  test('validador marca posible lenguaje ofensivo, palabra completa', () {
+    final filas = [
+      const FilaDataset(instruccion: 'q', salida: 'El gato duerme en la casa.'),
+      const FilaDataset(instruccion: 'q', salida: 'Eso es una mierda, cabrón.'),
+      // "disputa" contiene "puta" pero no es la palabra: no marca.
+      const FilaDataset(
+          instruccion: 'q', salida: 'La disputa se resolvió en la casa.'),
+      const FilaDataset(instruccion: 'q', salida: 'What the fuck is this.'),
+    ];
+    final r = ValidadorDataset.validar(filas, idiomaEsperado: 'es');
+    final ofensivas = r.incidencias
+        .where((i) => i.mensaje.startsWith('Posible lenguaje ofensivo'))
+        .map((i) => i.fila)
+        .toList();
+    expect(ofensivas, [1, 3]);
+    expect(ValidadorDataset.terminoOfensivo('sin nada raro'), isNull);
+  });
+
   test('detector de idioma', () {
     expect(DetectorIdioma.detectar('El gato duerme en la casa de mi abuela'),
         'es');

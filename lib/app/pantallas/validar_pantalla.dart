@@ -7,8 +7,10 @@ import '../widgets/comunes.dart';
 /// Validar según guia_validar: título grande, tarjetas de resumen,
 /// chequeos del dataset y estadísticas. Todos los números salen del
 /// [ResumenValidacion] real; sin validar se muestran guiones, no
-/// ejemplos. La guía trae "Contaminación", que el validador no mide:
-/// en su lugar va el idioma esperado, que sí se mide.
+/// ejemplos. La guía trae "Contaminación", que el validador no mide
+/// (no hay datos de prueba contra qué comparar): en su lugar va el
+/// idioma esperado, que sí se mide. La regla "Sin lenguaje ofensivo"
+/// sí se mide, por lista de términos (ver ValidadorDataset).
 class ValidarPantalla extends StatefulWidget {
   const ValidarPantalla({super.key});
 
@@ -279,6 +281,8 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
     final dups = _de(r, (i) => i.mensaje.startsWith('Duplicada'));
     final idiomaMal = _de(r, (i) => i.mensaje.startsWith('Idioma detectado'));
     final largoMal = _de(r, (i) => i.mensaje.startsWith('Texto muy'));
+    final ofensivo =
+        _de(r, (i) => i.mensaje.startsWith('Posible lenguaje ofensivo'));
 
     String filas(List<Incidencia> xs) =>
         '→ Filas ${xs.take(4).map((i) => i.fila).join(', ')}'
@@ -324,6 +328,18 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
         largoMal.isEmpty
             ? '✓ Sin textos fuera de rango'
             : '✕ ${largoMal.length} fuera de rango',
+      ),
+      (
+        ofensivo.isEmpty,
+        'Regla: Sin lenguaje ofensivo',
+        ofensivo.isEmpty
+            ? null
+            : '→ ${ofensivo.length == 1 ? 'Fila ${ofensivo.first.fila} contiene' : 'Filas ${ofensivo.take(4).map((i) => i.fila).join(', ')}${ofensivo.length > 4 ? '…' : ''} contienen'} '
+                'posible lenguaje inapropiado',
+        ofensivo.isEmpty
+            ? '✓ Sin términos ofensivos de la lista'
+            : '✕ ${ofensivo.length} '
+                '${ofensivo.length == 1 ? 'infracción encontrada' : 'infracciones encontradas'}',
       ),
     ];
 
@@ -455,16 +471,21 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
   Widget _recomendacion(BuildContext context, ResumenValidacion r) {
     final cs = Theme.of(context).colorScheme;
     final dups = _de(r, (i) => i.mensaje.startsWith('Duplicada')).length;
+    final ofensivo =
+        _de(r, (i) => i.mensaje.startsWith('Posible lenguaje ofensivo')).length;
     final texto = r.errores > 0
         ? 'Recomendación: corregir las ${r.errores} filas con error antes de '
             'continuar al entrenamiento'
         : dups > 0
             ? 'Recomendación: revisar y eliminar los $dups duplicados antes '
                 'de continuar al entrenamiento'
-            : r.avisos > 0
-                ? 'Recomendación: revisar los ${r.avisos} avisos antes de '
-                    'continuar al entrenamiento'
-                : 'Sin incidencias: el dataset está listo para entrenar';
+            : ofensivo > 0
+                ? 'Recomendación: revisar las $ofensivo filas con posible '
+                    'lenguaje ofensivo antes de continuar al entrenamiento'
+                : r.avisos > 0
+                    ? 'Recomendación: revisar los ${r.avisos} avisos antes de '
+                        'continuar al entrenamiento'
+                    : 'Sin incidencias: el dataset está listo para entrenar';
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(

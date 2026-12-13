@@ -29,9 +29,69 @@ class ResumenValidacion {
   bool get valido => errores == 0;
 }
 
-/// Validación de filas: campos vacíos, idioma esperado, largos y duplicados.
+/// Validación de filas: campos vacíos, idioma esperado, largos,
+/// duplicados y posible lenguaje ofensivo (regla de guia_validar).
 class ValidadorDataset {
   ValidadorDataset._();
+
+  /// Términos ofensivos frecuentes (ES/EN), sin acentos. Se buscan
+  /// como palabra completa sobre el texto normalizado, así
+  /// "disputa" no marca por contener "puta". Es una lista, no un
+  /// clasificador: marca "posible" y lo revisa una persona.
+  static const _ofensivos = {
+    'mierda',
+    'puta',
+    'putas',
+    'puto',
+    'putos',
+    'carajo',
+    'coño',
+    'joder',
+    'jodido',
+    'jodida',
+    'cabron',
+    'cabrones',
+    'cabrona',
+    'gilipollas',
+    'pendejo',
+    'pendeja',
+    'pelotudo',
+    'pelotuda',
+    'boludo',
+    'boluda',
+    'hijoputa',
+    'maricon',
+    'fuck',
+    'fucking',
+    'fucked',
+    'shit',
+    'bitch',
+    'asshole',
+    'bastard',
+    'dick',
+    'pussy',
+    'whore',
+    'slut',
+  };
+
+  static String _normalizar(String texto) {
+    const conAcento = 'áéíóúüàèìòùäëïö';
+    const sinAcento = 'aeiouuaeiouaeio';
+    final b = StringBuffer();
+    for (final c in texto.toLowerCase().split('')) {
+      final i = conAcento.indexOf(c);
+      b.write(i >= 0 ? sinAcento[i] : c);
+    }
+    return b.toString();
+  }
+
+  /// Primer término ofensivo hallado como palabra completa, o null.
+  static String? terminoOfensivo(String texto) {
+    for (final palabra in _normalizar(texto).split(RegExp(r'[^a-zñ]+'))) {
+      if (_ofensivos.contains(palabra)) return palabra;
+    }
+    return null;
+  }
 
   static ResumenValidacion validar(
     List<FilaDataset> filas, {
@@ -58,19 +118,27 @@ class ValidadorDataset {
       final idioma = DetectorIdioma.detectar(f.texto);
       idiomas[idioma] = (idiomas[idioma] ?? 0) + 1;
       if (idiomaEsperado != null && idioma != idiomaEsperado && idioma != '?') {
-        incidencias.add(Incidencia(
-            i, Severidad.aviso, 'Idioma detectado $idioma, se esperaba $idiomaEsperado'));
+        incidencias.add(Incidencia(i, Severidad.aviso,
+            'Idioma detectado $idioma, se esperaba $idiomaEsperado'));
       }
       final largo = f.texto.length;
       if (largo < largoMin) {
-        incidencias.add(Incidencia(i, Severidad.aviso, 'Texto muy corto ($largo)'));
+        incidencias
+            .add(Incidencia(i, Severidad.aviso, 'Texto muy corto ($largo)'));
       }
       if (largoMax > 0 && largo > largoMax) {
-        incidencias.add(Incidencia(i, Severidad.aviso, 'Texto muy largo ($largo)'));
+        incidencias
+            .add(Incidencia(i, Severidad.aviso, 'Texto muy largo ($largo)'));
+      }
+      final ofensivo = terminoOfensivo(f.texto);
+      if (ofensivo != null) {
+        incidencias.add(Incidencia(
+            i, Severidad.aviso, 'Posible lenguaje ofensivo ("$ofensivo")'));
       }
       final previa = vistos[f.texto];
       if (previa != null) {
-        incidencias.add(Incidencia(i, Severidad.aviso, 'Duplicada de la fila $previa'));
+        incidencias.add(
+            Incidencia(i, Severidad.aviso, 'Duplicada de la fila $previa'));
       } else {
         vistos[f.texto] = i;
       }
