@@ -111,6 +111,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
   ];
   bool _guardandoChat = false;
   bool _enviando = false;
+  // Vista previa de variables: sustituye {premisa}/{personaje}/{lugar}
+  // por la primera línea de las listas de Crear en el JSON mostrado.
+  bool _vistaVariables = false;
   // How many responses the model generates per run.
   int _conta = 5;
   // Reglas que debe cumplir la respuesta del modelo (una por línea).
@@ -629,13 +632,26 @@ class GenerarPantallaState extends State<GenerarPantalla>
   }
 
   List<Widget> _chatColumnaBloques(bool bloqueado) => [
-        const Text('Cadena de diálogo por bloques',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
+        Row(children: [
+          const Flexible(
+            child: Text('Cadena de diálogo por bloques',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+          ),
+          const SizedBox(width: 6),
+          Tooltip(
+            message: 'Cada bloque se guarda como un mensaje '
+                '{"role": ..., "content": ...} de la conversación.',
+            child: Icon(Icons.info_outline_rounded,
+                size: 18,
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ]),
+        const SizedBox(height: 6),
         const Text(
-            'Cada bloque es un mensaje con rol y contenido. Usá {variables} '
-            'para parametrizar.',
-            style: TextStyle(fontSize: 12)),
+            'Define la conversación encadenada por bloques. Cada bloque '
+            'representa un mensaje con rol y contenido. Usa {variables} '
+            'para parametrizar. Reordena con las flechas de cada bloque.',
+            style: TextStyle(fontSize: 13)),
         const SizedBox(height: 12),
         for (var i = 0; i < _chat.length; i++) _chatBloqueCard(i, bloqueado),
         const SizedBox(height: 8),
@@ -644,28 +660,30 @@ class GenerarPantallaState extends State<GenerarPantalla>
           onTap: bloqueado
               ? null
               : () => setState(() => _chat.add(_BloqueDialogo('user', ''))),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant),
+          child: CustomPaint(
+            painter: _BordePunteado(
+                Theme.of(context).colorScheme.outlineVariant),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child:
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.add_rounded,
+                    color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 6),
+                Text('Agregar bloque',
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.bold)),
+              ]),
             ),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(Icons.add_rounded,
-                  color: Theme.of(context).colorScheme.primary),
-              const SizedBox(width: 6),
-              Text('Agregar bloque',
-                  style: TextStyle(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.bold)),
-            ]),
           ),
         ),
-        const SizedBox(height: 4),
-        const Text('Soporta: system · user · assistant · tool',
-            style: TextStyle(fontSize: 11)),
+        const SizedBox(height: 6),
+        const Center(
+          child: Text('Soporta: system · user · assistant · tool',
+              style: TextStyle(fontSize: 11)),
+        ),
         const Divider(height: 24),
         ExpansionTile(
           title: const Text('Modelo e instrucciones'),
@@ -683,6 +701,23 @@ class GenerarPantallaState extends State<GenerarPantalla>
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
+            // Chip de rol de color + selector con borde, como la guía.
+            Chip(
+              label: Text(b.role,
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
+              backgroundColor: switch (b.role) {
+                'system' => const Color(0xFF7C5CFC),
+                'user' => const Color(0xFF2E9E5B),
+                'assistant' => const Color(0xFF14919B),
+                _ => const Color(0xFF8A6D3B),
+              },
+              side: BorderSide.none,
+              visualDensity: VisualDensity.compact,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            const SizedBox(width: 6),
             PopupMenuButton<String>(
               tooltip: 'Rol',
               enabled: !bloqueado,
@@ -691,49 +726,54 @@ class GenerarPantallaState extends State<GenerarPantalla>
                 for (final r in ['system', 'user', 'assistant', 'tool'])
                   PopupMenuItem(value: r, child: Text(r)),
               ],
-              child: Chip(
-                label: Row(mainAxisSize: MainAxisSize.min, children: [
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                      color: Theme.of(context).colorScheme.outlineVariant),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Text(b.role,
-                      style: const TextStyle(
-                          color: Colors.white, fontWeight: FontWeight.bold)),
-                  const Icon(Icons.arrow_drop_down_rounded,
-                      size: 16, color: Colors.white),
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 12),
+                  const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
                 ]),
-                backgroundColor: switch (b.role) {
-                  'system' => const Color(0xFF7C5CFC),
-                  'user' => const Color(0xFF2E9E5B),
-                  'assistant' => const Color(0xFF14919B),
-                  _ => const Color(0xFF8A6D3B),
-                },
-                side: BorderSide.none,
-                visualDensity: VisualDensity.compact,
               ),
             ),
-            const SizedBox(width: 8),
-            Text('Bloque ${i + 1}',
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            const Spacer(),
-            IconButton(
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text('Bloque ${i + 1}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ),
+            _botonBloque(
               tooltip: 'Subir',
-              icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+              icon: Icons.arrow_upward_rounded,
               onPressed:
                   bloqueado || i == 0 ? null : () => _moverBloque(i, -1),
             ),
-            IconButton(
+            _botonBloque(
               tooltip: 'Bajar',
-              icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+              icon: Icons.arrow_downward_rounded,
               onPressed: bloqueado || i == _chat.length - 1
                   ? null
                   : () => _moverBloque(i, 1),
             ),
-            IconButton(
+            _botonBloque(
               tooltip: 'Duplicar',
-              icon: const Icon(Icons.copy_rounded, size: 18),
+              icon: Icons.copy_rounded,
+              color: const Color(0xFFE57373),
               onPressed: bloqueado ? null : () => _duplicarBloque(i),
             ),
-            IconButton(
+            _botonBloque(
               tooltip: 'Quitar',
-              icon: const Icon(Icons.delete_outline_rounded, size: 18),
+              icon: Icons.delete_outline_rounded,
+              color: const Color(0xFFE57373),
               onPressed: bloqueado || _chat.length <= 1
                   ? null
                   : () {
@@ -743,6 +783,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
                     },
             ),
           ]),
+          const SizedBox(height: 8),
           TextField(
             controller: b.texto,
             enabled: !bloqueado,
@@ -754,23 +795,80 @@ class GenerarPantallaState extends State<GenerarPantalla>
                 border: OutlineInputBorder(),
                 isDense: true),
           ),
-          if (RegExp(r'\{[a-zA-Z_]+\}').hasMatch(b.texto.text)) ...[
-            const SizedBox(height: 6),
-            Wrap(spacing: 6, children: [
-              for (final v in RegExp(r'\{[a-zA-Z_]+\}')
+          const SizedBox(height: 2),
+          Row(children: [
+            // "+N variable detectada: {x}" como la guía; sin variables,
+            // nada (honesto).
+            Builder(builder: (context) {
+              final vars = RegExp(r'\{[a-zA-Z_]+\}')
                   .allMatches(b.texto.text)
                   .map((m) => m.group(0)!)
-                  .toSet())
-                Chip(
-                  label: Text('variable detectada: $v',
-                      style: const TextStyle(fontSize: 11)),
-                  visualDensity: VisualDensity.compact,
-                ),
-            ]),
-          ],
+                  .toSet()
+                  .toList();
+              if (vars.isEmpty) return const SizedBox.shrink();
+              return Chip(
+                label: Text(
+                    '+${vars.length} variable${vars.length > 1 ? 's' : ''} '
+                    'detectada${vars.length > 1 ? 's' : ''}: '
+                    '${vars.join(' ')}',
+                    style: const TextStyle(
+                        fontSize: 11, color: Color(0xFF9DB8FF))),
+                backgroundColor: const Color(0xFF1D2A4D),
+                side: BorderSide.none,
+                visualDensity: VisualDensity.compact,
+              );
+            }),
+            const Spacer(),
+            TextButton.icon(
+              onPressed: bloqueado ? null : () => _agregarVariable(b),
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text('Agregar variable'),
+              style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact),
+            ),
+          ]),
         ]),
       ),
     );
+  }
+
+  /// Botón de acción del bloque: icono en caja con borde, como la guía.
+  Widget _botonBloque({
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback? onPressed,
+    Color? color,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: IconButton(
+          tooltip: tooltip,
+          icon: Icon(icon, size: 17),
+          color: color,
+          onPressed: onPressed,
+          visualDensity: VisualDensity.compact,
+          style: IconButton.styleFrom(
+            side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8)),
+          ),
+        ),
+      );
+
+  /// Inserta `{variable}` en el cursor del bloque (o al final).
+  void _agregarVariable(_BloqueDialogo b) {
+    const marca = '{variable}';
+    final sel = b.texto.selection;
+    final texto = b.texto.text;
+    final pos = sel.isValid ? sel.start : texto.length;
+    final fin = sel.isValid ? sel.end : texto.length;
+    b.texto.value = TextEditingValue(
+      text: texto.replaceRange(pos, fin, marca),
+      selection: TextSelection(
+          baseOffset: pos + 1, extentOffset: pos + marca.length - 1),
+    );
+    setState(() {});
   }
 
   List<Widget> _chatControles(bool bloqueado) {
@@ -853,21 +951,44 @@ class GenerarPantallaState extends State<GenerarPantalla>
     final tokens = (texto.length / 4).round();
     final mensajes =
         _chat.where((b) => b.texto.text.trim().isNotEmpty).length;
+    const verde = Color(0xFF7EE2A0);
+    Widget columna(String etiqueta, String valor, {Color? color}) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(etiqueta,
+                style: TextStyle(
+                    fontSize: 12,
+                    color: color ??
+                        Theme.of(context).colorScheme.onSurfaceVariant)),
+            Text(valor,
+                style: TextStyle(fontWeight: FontWeight.w600, color: color)),
+          ],
+        );
     return [
       Row(children: [
         const Expanded(
           child: Text('JSON encadenado resultante',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         ),
         Chip(
           avatar: Icon(
               valido ? Icons.check_circle_rounded : Icons.error_rounded,
               size: 16,
-              color: valido ? Colors.green : Colors.red),
-          label: Text(valido ? 'JSON válido' : 'JSON inválido'),
+              color: valido ? verde : Colors.red),
+          label: Text(valido ? 'JSON válido' : 'JSON inválido',
+              style: TextStyle(color: valido ? verde : Colors.red)),
+          backgroundColor: Colors.transparent,
+          side: BorderSide.none,
+          visualDensity: VisualDensity.compact,
         ),
         const SizedBox(width: 4),
-        const Chip(label: Text('En vivo')),
+        const Chip(
+          label: Text('En vivo',
+              style: TextStyle(color: Colors.white, fontSize: 12)),
+          backgroundColor: Color(0xFF2E7D4F),
+          side: BorderSide.none,
+          visualDensity: VisualDensity.compact,
+        ),
       ]),
       const SizedBox(height: 8),
       Container(
@@ -875,7 +996,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant),
         ),
         child: SelectableText.rich(_jsonResaltado(texto),
             style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
@@ -884,11 +1007,20 @@ class GenerarPantallaState extends State<GenerarPantalla>
       Card(
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: Wrap(spacing: 24, runSpacing: 8, children: [
-            Text('Validación: ${valido ? 'Correcta' : 'Con errores'}'),
-            Text('$mensajes mensajes · ~$tokens tokens'),
-            const Text('Formato: JSON · UTF-8'),
-          ]),
+          child: IntrinsicHeight(
+            child: Row(children: [
+              Expanded(
+                  child: columna('Validación:',
+                      valido ? 'Correcta' : 'Con errores',
+                      color: valido ? verde : Colors.red)),
+              const VerticalDivider(width: 24),
+              Expanded(
+                  child: columna('Mensajes',
+                      '$mensajes mensajes · ~$tokens tokens')),
+              const VerticalDivider(width: 24),
+              Expanded(child: columna('Formato:', 'JSON · UTF-8')),
+            ]),
+          ),
         ),
       ),
       const SizedBox(height: 8),
@@ -898,6 +1030,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
             onPressed: () => _copiarJson(texto),
             icon: const Icon(Icons.copy_rounded),
             label: const Text('Copiar JSON'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -906,7 +1043,29 @@ class GenerarPantallaState extends State<GenerarPantalla>
             onPressed: bloqueado ? null : _descargarChatJson,
             icon: const Icon(Icons.download_rounded),
             label: const Text('Descargar .json'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
           ),
+        ),
+      ]),
+      const SizedBox(height: 6),
+      Row(children: [
+        Expanded(
+          child: Text(
+              _vistaVariables
+                  ? 'Vista previa con la primera premisa/personaje/lugar '
+                      'de Crear · Modo: Chat'
+                  : 'Sin guardar solo: usá Guardar… · Modo: Chat',
+              style: const TextStyle(fontSize: 12)),
+        ),
+        const Text('Vista previa de variables',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        Switch(
+          value: _vistaVariables,
+          onChanged: (v) => setState(() => _vistaVariables = v),
         ),
       ]),
     ];
@@ -935,13 +1094,35 @@ class GenerarPantallaState extends State<GenerarPantalla>
     return TextSpan(children: spans);
   }
 
-  String _chatJsonTexto() => const JsonEncoder.withIndent('  ').convert({
-        'messages': [
-          for (final b in _chat)
-            if (b.texto.text.trim().isNotEmpty)
-              {'role': b.role, 'content': b.texto.text},
-        ],
-      });
+  String _chatJsonTexto() {
+    String contenido(String texto) {
+      if (!_vistaVariables) return texto;
+      // Primera línea de cada lista de Crear; si está vacía, la
+      // variable queda como está (no se inventa un valor).
+      String primera(TextEditingController c) {
+        final lineas = _lineas(c.text);
+        return lineas.isEmpty ? '' : lineas.first;
+      }
+
+      var r = texto;
+      for (final (marca, valor) in [
+        ('{premisa}', primera(_premisas)),
+        ('{personaje}', primera(_personajes)),
+        ('{lugar}', primera(_lugares)),
+      ]) {
+        if (valor.isNotEmpty) r = r.replaceAll(marca, valor);
+      }
+      return r;
+    }
+
+    return const JsonEncoder.withIndent('  ').convert({
+      'messages': [
+        for (final b in _chat)
+          if (b.texto.text.trim().isNotEmpty)
+            {'role': b.role, 'content': contenido(b.texto.text)},
+      ],
+    });
+  }
 
   bool _jsonValido(String texto) {
     try {
@@ -1572,4 +1753,35 @@ class GenerarPantallaState extends State<GenerarPantalla>
       ),
     ]);
   }
+}
+
+/// Borde punteado redondeado (el «+ Agregar bloque» de la guía);
+/// Flutter no trae dashed border de fábrica.
+class _BordePunteado extends CustomPainter {
+  final Color color;
+  const _BordePunteado(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    final rrect = RRect.fromRectAndRadius(
+        Offset.zero & size, const Radius.circular(12));
+    final path = Path()..addRRect(rrect);
+    const guion = 6.0, hueco = 4.0;
+    for (final metrica in path.computeMetrics()) {
+      var d = 0.0;
+      while (d < metrica.length) {
+        canvas.drawPath(
+            metrica.extractPath(d, (d + guion).clamp(0, metrica.length)),
+            paint);
+        d += guion + hueco;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BordePunteado viejo) => viejo.color != color;
 }
