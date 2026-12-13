@@ -152,6 +152,29 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
           'JSONL Alpaca/Dolly → otro idioma, por tandas, con checkpoint.',
           style: TextStyle(fontSize: 12)),
       const SizedBox(height: 12),
+      if (!AjustesApi.instancia.proveedor.valido) ...[
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.errorContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(children: [
+            Icon(Icons.warning_amber_rounded,
+                color: Theme.of(context).colorScheme.onErrorContainer),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Traducir solo funciona con IA: no tenés API configurada. '
+                'Cargá endpoint, modelo y API key en Ajustes → Modelo.',
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onErrorContainer),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+      ],
       Row(children: [
         Expanded(
           child: TextField(
