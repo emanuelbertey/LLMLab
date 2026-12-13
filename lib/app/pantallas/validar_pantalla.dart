@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../dataset/modelo.dart';
 import '../../dataset/repositorio.dart';
 import '../../validate/validador.dart';
 import '../widgets/comunes.dart';
@@ -7,10 +8,11 @@ import '../widgets/comunes.dart';
 /// Validar según guia_validar: título grande, tarjetas de resumen,
 /// chequeos del dataset y estadísticas. Todos los números salen del
 /// [ResumenValidacion] real; sin validar se muestran guiones, no
-/// ejemplos. La guía trae "Contaminación", que el validador no mide
-/// (no hay datos de prueba contra qué comparar): en su lugar va el
-/// idioma esperado, que sí se mide. La regla "Sin lenguaje ofensivo"
-/// sí se mide, por lista de términos (ver ValidadorDataset).
+/// ejemplos. "Contaminación" se mide contra un archivo de datos de
+/// prueba que elige el usuario (coincidencia exacta normalizada);
+/// sin ese archivo la tarjeta muestra guión, no un 0% inventado. La
+/// regla "Sin lenguaje ofensivo" se mide por lista de términos
+/// (ver ValidadorDataset).
 class ValidarPantalla extends StatefulWidget {
   const ValidarPantalla({super.key});
 
@@ -33,21 +35,49 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
   ResumenValidacion? _resumen;
   String _estado = 'Abrí un JSONL para validarlo';
   Duration? _duracion;
+  List<FilaDataset>? _filas;
+  String? _nombre;
+  List<FilaDataset>? _prueba;
+  String? _nombrePrueba;
 
   Future<void> _validar() async {
     final r = await elegirJsonl();
     if (r == null) return;
     setState(() => _estado = 'Validando…');
+    _filas = await RepositorioDataset.leer(r);
+    _nombre = nombreBase(r);
+    _correr();
+  }
+
+  /// Datos de prueba contra los que medir contaminación; si ya había
+  /// un dataset validado, se vuelve a correr con la comparación.
+  Future<void> _elegirPrueba() async {
+    final r = await elegirJsonl();
+    if (r == null) return;
+    _prueba = await RepositorioDataset.leer(r);
+    _nombrePrueba = nombreBase(r);
+    if (_filas != null) {
+      _correr();
+    } else {
+      setState(() => _estado =
+          'Datos de prueba: $_nombrePrueba · ${_prueba!.length} filas. '
+              'Ahora elegí el JSONL a validar');
+    }
+  }
+
+  void _correr() {
+    final filas = _filas!;
     final reloj = Stopwatch()..start();
-    final filas = await RepositorioDataset.leer(r);
-    final resumen = ValidadorDataset.validar(filas, idiomaEsperado: _idioma);
+    final resumen = ValidadorDataset.validar(filas,
+        idiomaEsperado: _idioma, datosPrueba: _prueba);
     reloj.stop();
     if (!mounted) return;
     setState(() {
       _resumen = resumen;
       _duracion = reloj.elapsed;
-      _estado = '${nombreBase(r)} · ${filas.length} filas · '
-          '${resumen.errores} errores · ${resumen.avisos} avisos';
+      _estado = '$_nombre · ${filas.length} filas · '
+          '${resumen.errores} errores · ${resumen.avisos} avisos'
+          '${_nombrePrueba == null ? '' : ' · prueba: $_nombrePrueba'}';
     });
   }
 
@@ -89,6 +119,13 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
                   onPressed: _validar,
                   icon: const Icon(Icons.fact_check_rounded),
                   label: const Text('Elegir JSONL y validar'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _elegirPrueba,
+                  icon: const Icon(Icons.science_outlined),
+                  label: Text(_nombrePrueba == null
+                      ? 'Datos de prueba (opcional)'
+                      : 'Prueba: $_nombrePrueba'),
                 ),
                 Text(_estado,
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
@@ -168,7 +205,7 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
     final dups = r == null
         ? <Incidencia>[]
         : _de(r, (i) => i.mensaje.startsWith('Duplicada'));
-    final enIdioma = r?.idiomas[_idioma] ?? 0;
+    final contaminadas = r?.contaminadas;
     String pct(int n, int total) =>
         total == 0 ? '—' : '${(100 * n / total).toStringAsFixed(1)}%';
 
@@ -202,13 +239,19 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
       ),
       _tarjeta(
         context,
-        ok: r == null ? null : enIdioma == r.total,
-        titulo: 'Idioma esperado',
-        valor: r == null ? '—' : pct(enIdioma, r.total),
+        ok: contaminadas?.isEmpty,
+        titulo: 'Contaminación',
+        valor: contaminadas == null ? '—' : pct(contaminadas.length, r!.total),
         detalle: r == null
             ? 'Sin validar todavía'
-            : '$enIdioma / ${r.total} en ${_idiomas[_idioma]}',
-        detalleOk: r != null && enIdioma == r.total,
+            : contaminadas == null
+                ? 'Sin datos de prueba: elegí un archivo para comparar'
+                : contaminadas.isEmpty
+                    ? '✓ Sin contaminación detectada '
+                        '(${r.totalPrueba} filas de prueba)'
+                    : '✕ ${contaminadas.length} filas coinciden con '
+                        'los datos de prueba',
+        detalleOk: contaminadas != null && contaminadas.isEmpty,
       ),
     ];
     return LayoutBuilder(builder: (context, c) {
@@ -288,7 +331,8 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
         '→ Filas ${xs.take(4).map((i) => i.fila).join(', ')}'
         '${xs.length > 4 ? '…' : ''}';
 
-    final filasChequeo = <(bool, String, String?, String)>[
+    final contaminadas = r.contaminadas;
+    final filasChequeo = <(bool?, String, String?, String)>[
       (
         salidaVacia.isEmpty,
         'Formato de respuesta válido',
@@ -312,6 +356,21 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
         dups.isEmpty
             ? '✓ Sin duplicados exactos'
             : '✕ ${dups.length} duplicados exactos encontrados',
+      ),
+      (
+        contaminadas?.isEmpty,
+        'Sin contaminación externa',
+        contaminadas == null || contaminadas.isEmpty
+            ? null
+            : '→ Filas ${contaminadas.take(4).join(', ')}'
+                '${contaminadas.length > 4 ? '…' : ''} están en los '
+                'datos de prueba',
+        contaminadas == null
+            ? '— Sin datos de prueba para comparar'
+            : contaminadas.isEmpty
+                ? '✓ 0% coincidencia con datos de prueba'
+                : '✕ ${r.total == 0 ? 0 : (100 * contaminadas.length / r.total).toStringAsFixed(1)}% '
+                    'coincidencia con datos de prueba',
       ),
       (
         idiomaMal.isEmpty,
@@ -351,7 +410,7 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
     ];
   }
 
-  Widget _chequeo(BuildContext context, bool ok, String titulo, String? sub,
+  Widget _chequeo(BuildContext context, bool? ok, String titulo, String? sub,
       String detalle) {
     final cs = Theme.of(context).colorScheme;
     return Container(
@@ -363,9 +422,16 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
       child: Row(children: [
         CircleAvatar(
           radius: 20,
-          backgroundColor: ok ? _verde : _rojo,
-          child: Icon(ok ? Icons.check_rounded : Icons.priority_high_rounded,
-              color: Colors.white, size: 24),
+          backgroundColor:
+              ok == null ? cs.surfaceContainerHighest : (ok ? _verde : _rojo),
+          child: Icon(
+              ok == null
+                  ? Icons.remove_rounded
+                  : ok
+                      ? Icons.check_rounded
+                      : Icons.priority_high_rounded,
+              color: ok == null ? cs.onSurfaceVariant : Colors.white,
+              size: 24),
         ),
         const SizedBox(width: 16),
         Expanded(
@@ -383,7 +449,13 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
         Flexible(
           child: Text(detalle,
               textAlign: TextAlign.end,
-              style: TextStyle(fontSize: 14, color: ok ? _verde : _rojo)),
+              style: TextStyle(
+                  fontSize: 14,
+                  color: ok == null
+                      ? cs.onSurfaceVariant
+                      : ok
+                          ? _verde
+                          : _rojo)),
         ),
       ]),
     );
@@ -473,19 +545,23 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
     final dups = _de(r, (i) => i.mensaje.startsWith('Duplicada')).length;
     final ofensivo =
         _de(r, (i) => i.mensaje.startsWith('Posible lenguaje ofensivo')).length;
+    final contaminadas = r.contaminadas?.length ?? 0;
     final texto = r.errores > 0
         ? 'Recomendación: corregir las ${r.errores} filas con error antes de '
             'continuar al entrenamiento'
-        : dups > 0
-            ? 'Recomendación: revisar y eliminar los $dups duplicados antes '
-                'de continuar al entrenamiento'
-            : ofensivo > 0
-                ? 'Recomendación: revisar las $ofensivo filas con posible '
-                    'lenguaje ofensivo antes de continuar al entrenamiento'
-                : r.avisos > 0
-                    ? 'Recomendación: revisar los ${r.avisos} avisos antes de '
-                        'continuar al entrenamiento'
-                    : 'Sin incidencias: el dataset está listo para entrenar';
+        : contaminadas > 0
+            ? 'Recomendación: quitar las $contaminadas filas que coinciden '
+                'con los datos de prueba antes de entrenar'
+            : dups > 0
+                ? 'Recomendación: revisar y eliminar los $dups duplicados antes '
+                    'de continuar al entrenamiento'
+                : ofensivo > 0
+                    ? 'Recomendación: revisar las $ofensivo filas con posible '
+                        'lenguaje ofensivo antes de continuar al entrenamiento'
+                    : r.avisos > 0
+                        ? 'Recomendación: revisar los ${r.avisos} avisos antes de '
+                            'continuar al entrenamiento'
+                        : 'Sin incidencias: el dataset está listo para entrenar';
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(

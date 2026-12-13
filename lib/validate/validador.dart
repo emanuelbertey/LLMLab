@@ -18,12 +18,21 @@ class ResumenValidacion {
   final Map<String, int> idiomas;
   final List<Incidencia> incidencias;
 
+  /// Filas que coinciden con los datos de prueba (contaminación).
+  /// Null = no se midió (no se eligió archivo de prueba); no es 0%.
+  final List<int>? contaminadas;
+
+  /// Filas del archivo de prueba contra el que se comparó.
+  final int totalPrueba;
+
   const ResumenValidacion({
     required this.total,
     required this.errores,
     required this.avisos,
     required this.idiomas,
     required this.incidencias,
+    this.contaminadas,
+    this.totalPrueba = 0,
   });
 
   bool get valido => errores == 0;
@@ -93,15 +102,28 @@ class ValidadorDataset {
     return null;
   }
 
+  /// Clave de comparación: minúsculas, sin acentos y espacios
+  /// colapsados, para que la misma fila con otro formato coincida.
+  static String _clave(String texto) =>
+      _normalizar(texto).replaceAll(RegExp(r'\s+'), ' ').trim();
+
   static ResumenValidacion validar(
     List<FilaDataset> filas, {
     String? idiomaEsperado,
     int largoMin = 1,
     int largoMax = 0,
+    List<FilaDataset>? datosPrueba,
   }) {
     final incidencias = <Incidencia>[];
     final idiomas = <String, int>{};
     final vistos = <String, int>{};
+    final clavesPrueba = datosPrueba == null
+        ? null
+        : {
+            for (final f in datosPrueba)
+              if (_clave(f.texto).isNotEmpty) _clave(f.texto),
+          };
+    final contaminadas = clavesPrueba == null ? null : <int>[];
     for (var i = 0; i < filas.length; i++) {
       final f = filas[i];
       // A chat row has no `output`: it is valid with at least one
@@ -142,6 +164,11 @@ class ValidadorDataset {
       } else {
         vistos[f.texto] = i;
       }
+      if (clavesPrueba != null && clavesPrueba.contains(_clave(f.texto))) {
+        contaminadas!.add(i);
+        incidencias.add(Incidencia(i, Severidad.aviso,
+            'Contaminación: coincide con los datos de prueba'));
+      }
     }
     return ResumenValidacion(
       total: filas.length,
@@ -149,6 +176,8 @@ class ValidadorDataset {
       avisos: incidencias.where((x) => x.severidad == Severidad.aviso).length,
       idiomas: idiomas,
       incidencias: incidencias,
+      contaminadas: contaminadas,
+      totalPrueba: datosPrueba?.length ?? 0,
     );
   }
 }

@@ -107,6 +107,29 @@ void main() {
     expect(ValidadorDataset.terminoOfensivo('sin nada raro'), isNull);
   });
 
+  test('validador mide contaminación contra datos de prueba', () {
+    final filas = [
+      const FilaDataset(instruccion: 'q', salida: 'El gato duerme en la casa.'),
+      const FilaDataset(
+          instruccion: 'q', salida: 'El perro corre en el campo.'),
+    ];
+    // Sin datos de prueba no se mide: null, no 0%.
+    expect(ValidadorDataset.validar(filas).contaminadas, isNull);
+    // La misma fila con mayúsculas/acentos distintos coincide igual.
+    final prueba = [
+      const FilaDataset(instruccion: 'Q', salida: 'EL GATO DUERME EN LA CASA.'),
+      const FilaDataset(instruccion: 'q', salida: 'Otra cosa distinta.'),
+    ];
+    final r = ValidadorDataset.validar(filas, datosPrueba: prueba);
+    expect(r.contaminadas, [0]);
+    expect(r.totalPrueba, 2);
+    expect(
+        r.incidencias
+            .where((i) => i.mensaje.startsWith('Contaminación'))
+            .map((i) => i.fila),
+        [0]);
+  });
+
   test('detector de idioma', () {
     expect(DetectorIdioma.detectar('El gato duerme en la casa de mi abuela'),
         'es');
