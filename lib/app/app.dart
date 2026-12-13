@@ -54,9 +54,9 @@ class _Seccion {
 }
 
 final _secciones = <_Seccion>[
-  const _Seccion('Datasets', Icons.storage_outlined, DatasetsPantalla()),
+  const _Seccion('Datasets', Icons.science_outlined, DatasetsPantalla()),
   const _Seccion('Traducir', Icons.language_outlined, TraducirPantalla()),
-  const _Seccion('Generar', Icons.auto_awesome_rounded, GenerarPantalla()),
+  const _Seccion('Generar', Icons.auto_awesome_outlined, GenerarPantalla()),
   const _Seccion('Validar', Icons.checklist_outlined, ValidarPantalla()),
   const _Seccion('Colab', Icons.extension_outlined, ColabPantalla()),
   const _Seccion('Kaggle', Icons.science_rounded, KagglePantalla()),
@@ -121,17 +121,17 @@ class _ShellState extends State<Shell> {
                       ),
                       child: Column(children: [
                         if (_secciones[i].titulo == 'Kaggle')
-                          Container(
+                          SizedBox(
                             width: 26, height: 26,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF20BEFF),
-                              borderRadius: BorderRadius.circular(6),
+                            child: Center(
+                              child: Text('K',
+                                  style: TextStyle(
+                                      fontSize: 22,
+                                      color: i == _indice
+                                          ? Colors.white
+                                          : cs.onSurfaceVariant,
+                                      fontWeight: FontWeight.bold)),
                             ),
-                            child: const Text('K',
-                                style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold)),
                           )
                         else
                           Icon(_secciones[i].icono,
