@@ -506,10 +506,67 @@ class KaggleService {
         destino,
       );
 
+  /// GET siguiendo redirects A MANO: Kaggle responde 302 a una URL
+  /// firmada de GCS; el Range sobrevive y la Authorization NO viaja a
+  /// Google (solo va en el primer pedido a kaggle.com).
+  Future<http.Response> _getConRedirect(Uri url, String auth,
+      {String? range}) async {
+    var actual = url;
+    for (var salto = 0; salto <= 5; salto++) {
+      final req = http.Request('GET', actual)..followRedirects = false;
+      if (salto == 0) req.headers['Authorization'] = auth;
+      if (range != null) req.headers['Range'] = range;
+      final res = await _client.send(req).timeout(_timeoutSubida);
+      if ([301, 302, 303, 307, 308].contains(res.statusCode)) {
+        final destino = res.headers['location'];
+        await res.stream.drain<void>();
+        if (destino == null || destino.isEmpty) {
+          throw KaggleHttpError(
+              res.statusCode, 'Kaggle redirect sin Location');
+        }
+        actual = actual.resolve(destino);
+        continue;
+      }
+      return http.Response.fromStream(res);
+    }
+    throw KaggleHttpError(0, 'Kaggle: demasiados redirects');
+  }
+
+  Uri _urlArchivoDataset(
+          KaggleCuenta cuenta, String datasetSlug, String archivo,
+          String? owner) =>
+      Uri.parse(
+          '$_base/datasets/download/${owner ?? cuenta.user}/$datasetSlug/$archivo');
+
+  /// Total de bytes del archivo remoto con `Range: bytes=0-0`:
+  /// GCS responde 206 con `Content-Range: bytes 0-0/<total>`.
+  /// Si el server ignora Range (200), total = largo del cuerpo.
+  Future<int> totalArchivoDataset({
+    required KaggleCuenta cuenta,
+    required String datasetSlug,
+    required String archivo,
+    String? owner,
+  }) async {
+    cuenta.asegurar();
+    final r = await _getConRedirect(
+        _urlArchivoDataset(cuenta, datasetSlug, archivo, owner), cuenta.auth,
+        range: 'bytes=0-0');
+    if (r.statusCode == 206) {
+      final cr = r.headers['content-range'] ?? '';
+      final total = int.tryParse(cr.split('/').last.trim());
+      if (total != null) return total;
+      throw KaggleHttpError(
+          r.statusCode, 'Kaggle: Content-Range sin total ($cr)');
+    }
+    if (r.statusCode == 200) return r.bodyBytes.length;
+    throw KaggleHttpError(r.statusCode,
+        'Kaggle download falló (${r.statusCode}): ${r.body}');
+  }
+
   /// Lee [largo] bytes desde [inicio] de un archivo de dataset.
-  /// Kaggle redirige a GCS, que soporta HTTP Range. Si el server
-  /// ignora el Range (200), se recorta acá. Útil para pedir solo
-  /// trozos (8 MiB) sin bajar el archivo entero.
+  /// Kaggle redirige (302) a GCS, que soporta HTTP Range y responde
+  /// 206 con largo exacto. Si el server ignora el Range (200), se
+  /// recorta acá en RAM. Útil para pedir trozos sin bajar el entero.
   Future<Uint8List> leerRangoDataset({
     required KaggleCuenta cuenta,
     required String datasetSlug,
@@ -523,12 +580,9 @@ class KaggleService {
       throw ArgumentError('Kaggle: rango inválido');
     }
     if (largo == 0) return Uint8List(0);
-    final url = Uri.parse(
-        '$_base/datasets/download/${owner ?? cuenta.user}/$datasetSlug/$archivo');
-    final r = await _client.get(url, headers: {
-      'Authorization': cuenta.auth,
-      'Range': 'bytes=$inicio-${inicio + largo - 1}',
-    }).timeout(_timeoutSubida);
+    final r = await _getConRedirect(
+        _urlArchivoDataset(cuenta, datasetSlug, archivo, owner), cuenta.auth,
+        range: 'bytes=$inicio-${inicio + largo - 1}');
     if (r.statusCode == 206) {
       if (r.bodyBytes.length != largo) {
         throw KaggleHttpError(r.statusCode,
@@ -545,6 +599,88 @@ class KaggleService {
     }
     throw KaggleHttpError(r.statusCode,
         'Kaggle download falló (${r.statusCode}): ${r.body}');
+  }
+
+  /// Descarga por rangos [desde, hasta) a [destino], en bloques de
+  /// [bloque] bytes (8 MiB por defecto) escribiendo a disco, con
+  /// reintento por bloque. Si [destino] ya existe con un parcial del
+  /// mismo rango, reanuda desde ahí. [hasta] null = hasta el final
+  /// (se consulta el total con bytes=0-0). Devuelve bytes bajados en
+  /// esta corrida; [onProgreso] recibe (bajadosDelRango, totalRango).
+  Future<int> descargarRangoDataset({
+    required KaggleCuenta cuenta,
+    required String datasetSlug,
+    required String archivo,
+    required File destino,
+    int desde = 0,
+    int? hasta,
+    String? owner,
+    int bloque = 8 * 1024 * 1024,
+    int reintentos = 3,
+    void Function(int bajados, int total)? onProgreso,
+  }) async {
+    cuenta.asegurar();
+    if (desde < 0 || bloque <= 0) {
+      throw ArgumentError('Kaggle: rango/bloque inválido');
+    }
+    final fin = hasta ??
+        await totalArchivoDataset(
+            cuenta: cuenta,
+            datasetSlug: datasetSlug,
+            archivo: archivo,
+            owner: owner);
+    if (fin <= desde) {
+      throw ArgumentError('Kaggle: rango vacío ($desde..$fin)');
+    }
+    final totalRango = fin - desde;
+    await destino.parent.create(recursive: true);
+    var ya = 0;
+    if (await destino.exists()) {
+      final len = await destino.length();
+      if (len > 0 && len < totalRango) ya = len;
+    }
+    final sink = destino.openWrite(
+        mode: ya > 0 ? FileMode.append : FileMode.write);
+    var bajados = ya;
+    onProgreso?.call(bajados, totalRango);
+    try {
+      while (bajados < totalRango) {
+        final inicio = desde + bajados;
+        final largo =
+            bloque < totalRango - bajados ? bloque : totalRango - bajados;
+        Uint8List? datos;
+        Object? ultimoError;
+        for (var intento = 0; intento < reintentos && datos == null; intento++) {
+          try {
+            datos = await leerRangoDataset(
+                cuenta: cuenta,
+                datasetSlug: datasetSlug,
+                archivo: archivo,
+                inicio: inicio,
+                largo: largo,
+                owner: owner);
+          } catch (e) {
+            ultimoError = e;
+            if (intento + 1 < reintentos) {
+              await Future<void>.delayed(
+                  Duration(milliseconds: 400 * (intento + 1)));
+            }
+          }
+        }
+        if (datos == null) {
+          throw StateError(
+              'Kaggle: bloque en $inicio falló tras $reintentos '
+              'intentos ($ultimoError). Reintentá: reanuda solo.');
+        }
+        sink.add(datos);
+        await sink.flush();
+        bajados += datos.length;
+        onProgreso?.call(bajados, totalRango);
+      }
+    } finally {
+      await sink.close();
+    }
+    return bajados - ya;
   }
 
   // -------------------------------------------------------------- espacio

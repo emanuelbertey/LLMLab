@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'colab_runtime.dart';
 import 'colab_tareas_sql.dart';
 import 'colab_task_models.dart';
+import '../services/colab_service.dart';
 import 'prefabs/selector.dart';
 
 void _copyTxt(BuildContext context, String text) {
@@ -50,9 +51,46 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
     _runtime =
         ColabRuntime(serverUrl: widget.serverUrl, proxyToken: widget.proxyToken);
     _runtime.onInputRequest = _askInput;
-    _connect();
-    // Tareas desde su SQL con pass (pide al abrir). Nada del config.pr.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _abrirStore());
+    if (ColabService().demo) {
+      // Demo --dev: conectado simulado con las tareas de ejemplo,
+      // sin cuenta, sin red y sin tocar la SQL real.
+      _connected = true;
+      _connStatus = 'Conectado ● · demo (--dev) · CPU Std';
+      _tasks = [
+        ColabTask(
+          id: 'demo-mio',
+          nombre: 'mio',
+          code: '# mio\nprint("hola")',
+        ),
+        ColabTask(
+          id: 'demo-cnn-lstm',
+          nombre: 'CNN + LSTM char-level',
+          code: '# CNN + LSTM char-level\n'
+              'import torch\nprint(torch.__version__)',
+          hasArg: true,
+          lastArg: 'epocas=3',
+          ayuda: 'epocas=N',
+        ),
+      ];
+      _pockets = [
+        ColabPocket(
+          id: 'demo-p1',
+          taskId: 'demo-mio',
+          status: 'ok',
+          output: 'hola',
+        ),
+        ColabPocket(
+          id: 'demo-p2',
+          taskId: 'demo-cnn-lstm',
+          argumento: 'epocas=3',
+          status: 'pendiente',
+        ),
+      ];
+    } else {
+      _connect();
+      // Tareas desde su SQL con pass (pide al abrir). Nada del config.pr.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _abrirStore());
+    }
   }
 
   /// Abre la SQL de tareas (pide pass si falta) y vuelca a pantalla.
@@ -127,6 +165,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   /// [silencioso]: fondo (cola) → sin pass NO pide, retorna sin
   /// escribir (en memoria sigue todo; el próximo Guardar lo baja).
   Future<void> _persist({bool silencioso = false}) async {
+    if (ColabService().demo) return;
     if (!mounted) return;
     await ColabTareasSql.guardar(context, _tasks, _pockets,
         silencioso: silencioso);
@@ -162,6 +201,11 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
           ? 'ARG = ${jsonEncode(next.argumento)}\n${task.code}'
           : task.code;
       try {
+        if (ColabService().demo) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          next.output = '(demo) ${task.nombre} ejecutada sin cuenta';
+          next.status = 'ok';
+        } else {
         final r = await _runtime.execute(code,
             onTick: (partial) {
               if (!mounted) return;
@@ -169,6 +213,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
             });
         next.output = r.output.isEmpty ? '(sin salida)' : r.output;
         next.status = r.isError ? 'error' : 'ok';
+        }
       } catch (e) {
         next.status = 'error';
         next.output = 'Error: $e';
@@ -741,7 +786,8 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: Text('Tareas Colab ${_connected ? "●" : "○"}'),
+          title: Text(
+              'Tareas Colab ${_connected ? "●" : "○"}${ColabService().demo ? ' · demo (--dev)' : ''}'),
           bottom: TabBar(tabs: const [
             Tab(text: 'Tareas'),
             Tab(child: Text('Pockets (cola)')),

@@ -2042,6 +2042,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
   Widget encabezado(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final bloqueado = _guardandoChat || _enviando || _corriendo;
+    final compacto = MediaQuery.sizeOf(context).width < 1120;
     Widget pill(int i) {
       final sel = _tabs.index == i;
       return Padding(
@@ -2050,7 +2051,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
           borderRadius: BorderRadius.circular(10),
           onTap: () => _tabs.animateTo(i),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               color:
                   sel ? cs.surfaceContainerLowest : cs.surfaceContainerHighest,
@@ -2062,7 +2063,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
             ),
             child: Text(_nombres[i],
                 style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: sel ? cs.onSurface : cs.onSurfaceVariant)),
           ),
@@ -2070,6 +2071,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
       );
     }
 
+    // Una fila en la barra a lo largo de toda la ventana, altura
+    // fija 76: marca a la izquierda, pestanas corridas a la derecha,
+    // acciones a la derecha con aire. Sin solapar a 1280 ni 1000px.
     final fila = Row(children: [
       ClipRRect(
         borderRadius: BorderRadius.circular(10),
@@ -2077,45 +2081,66 @@ class GenerarPantallaState extends State<GenerarPantalla>
             width: 44, height: 44, fit: BoxFit.contain),
       ),
       const SizedBox(width: 10),
-      Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
+      const Text('LLMLab',
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+      Expanded(
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            const Text('LLMLab',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                  color: cs.primaryContainer,
-                  borderRadius: BorderRadius.circular(8)),
-              child: Text('Generar datos sintéticos',
-                  style: TextStyle(fontSize: 11, color: cs.onPrimaryContainer)),
-            ),
-          ]),
-      const SizedBox(width: 32),
-      for (var i = 0; i < _nombres.length; i++) pill(i),
-      const Spacer(),
-      OutlinedButton.icon(
-        onPressed: bloqueado ? null : _descargarChatJson,
-        icon: const Icon(Icons.download_rounded, size: 18),
-        label: const Text('Exportar JSON'),
+            if (!compacto) ...[
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: [
+                    Color(0xFF2B5CFF),
+                    Color(0xFF7C5CFC),
+                  ]),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text('Generar',
+                    style: TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+              const SizedBox(width: 14),
+            ],
+            for (var i = 0; i < _nombres.length; i++) pill(i),
+          ],
+        ),
       ),
+      const SizedBox(width: 28),
+      if (compacto)
+        IconButton.outlined(
+          tooltip: 'Exportar',
+          onPressed: bloqueado ? null : _descargarChatJson,
+          icon: const Icon(Icons.download_rounded, size: 17),
+        )
+      else
+        OutlinedButton.icon(
+          onPressed: bloqueado ? null : _descargarChatJson,
+          icon: const Icon(Icons.download_rounded, size: 17),
+          label: const Text('Exportar'),
+        ),
       const SizedBox(width: 8),
-      OutlinedButton.icon(
-        onPressed: bloqueado ? null : _guardarChat,
-        icon: const Icon(Icons.save_rounded, size: 18),
-        label: const Text('Guardar'),
-      ),
-      const SizedBox(width: 12),
-      Text(_resumenGeneracion(),
-          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-      const SizedBox(width: 8),
+      if (compacto)
+        IconButton.outlined(
+          tooltip: 'Guardar',
+          onPressed: bloqueado ? null : _guardarChat,
+          icon: const Icon(Icons.save_rounded, size: 17),
+        )
+      else
+        OutlinedButton.icon(
+          onPressed: bloqueado ? null : _guardarChat,
+          icon: const Icon(Icons.save_rounded, size: 17),
+          label: const Text('Guardar'),
+        ),
+      const SizedBox(width: 10),
       FilledButton.icon(
         style: FilledButton.styleFrom(
             backgroundColor: const Color(0xFF2F6BFF),
             foregroundColor: Colors.white),
         onPressed: bloqueado ? null : _generarSegunPestana,
-        icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+        icon: const Icon(Icons.auto_awesome_rounded, size: 17),
         label: Text(
             (_enviando || _corriendo) ? 'Generando…' : 'Generar ahora'),
       ),
@@ -2128,13 +2153,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: cs.outlineVariant),
       ),
-      child: LayoutBuilder(
-        builder: (context, c) => c.maxWidth < 980
-            ? SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SizedBox(width: 980, child: fila))
-            : fila,
-      ),
+      child: fila,
     );
   }
 
@@ -2146,7 +2165,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
         Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
             child: encabezado(context)),
-      if (_corriendo || _enviando) const LinearProgressIndicator(),
+      SizedBox(
+        height: 4,
+        child: (_corriendo || _enviando)
+            ? const LinearProgressIndicator()
+            : null,
+      ),
       Expanded(
         child: TabBarView(
           controller: _tabs,

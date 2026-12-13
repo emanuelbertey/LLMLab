@@ -23,20 +23,108 @@ EjemploKernel? _primerEjemploKaggle(bool notebook) {
 /// credencial vive en Ajustes), 2 Subir, 3 Bajar, 4 Kernel —con modo
 /// Script (.py) o Cuaderno (.ipynb) separados—, log y comandos.
 class KagglePantalla extends StatefulWidget {
-  const KagglePantalla({super.key});
+  /// En escritorio las pestanas Resumen/Kernel/Archivos van en la
+  /// barra superior a lo largo (ver [KagglePantallaState.encabezado]).
+  final bool encabezadoExterno;
+  const KagglePantalla({super.key, this.encabezadoExterno = false});
 
   @override
-  State<KagglePantalla> createState() => _KagglePantallaState();
+  State<KagglePantalla> createState() => KagglePantallaState();
 }
 
-class _KagglePantallaState extends State<KagglePantalla>
+class KagglePantallaState extends State<KagglePantalla>
     with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(length: 3, initialIndex: 0, vsync: this);
+  late final _tabs = TabController(length: 3, initialIndex: 0, vsync: this)
+    ..addListener(() => cambios.value++);
+
+  /// Avisa a la shell para redibujar el encabezado externo.
+  final cambios = ValueNotifier<int>(0);
+
+  static const _nombres = ['Resumen', 'Kernel', 'Archivos'];
+
+  /// Barra superior a lo largo: icono + LLMLab + badge Kaggle a la
+  /// izquierda, pestanas de la seccion a la derecha. Altura fija 76.
+  Widget encabezado(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    Widget pill(int i) {
+      final sel = _tabs.index == i;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _tabs.animateTo(i),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color:
+                  sel ? cs.surfaceContainerLowest : cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+              border: Border(
+                  bottom: BorderSide(
+                      color: sel ? const Color(0xFF2F6BFF) : Colors.transparent,
+                      width: 3)),
+            ),
+            child: Text(_nombres[i],
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: sel ? cs.onSurface : cs.onSurfaceVariant)),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      height: 76,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Row(children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.asset('assets/icon.png',
+              width: 44, height: 44, fit: BoxFit.contain),
+        ),
+        const SizedBox(width: 10),
+        const Text('LLMLab',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        const SizedBox(width: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [
+              Color(0xFF2B5CFF),
+              Color(0xFF7C5CFC),
+            ]),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: const Text('Kaggle',
+              style:
+                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        ),
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [for (var i = 0; i < _nombres.length; i++) pill(i)],
+          ),
+        ),
+      ]),
+    );
+  }
   String _cuotaTexto = '';
   CuotaKaggle? _cuotaDatos;
   final _titulo = TextEditingController(text: 'llm-lab-dataset');
   final _slug = TextEditingController();
   final _archivoRemoto = TextEditingController();
+  // Descarga por rangos (como HF): desde/hasta en MB, total y log.
+  final _desdeMb = TextEditingController(text: '0');
+  final _hastaMb = TextEditingController();
+  int? _totalRemoto;
+  double _progresoRango = 0;
+  final List<String> _logRangos = [];
   final _kernelSlug = TextEditingController(text: 'usuario/mi-kernel');
   String _acelerador = 'cpu';
   bool _correr = true;
@@ -74,6 +162,8 @@ class _KagglePantallaState extends State<KagglePantalla>
     _titulo.dispose();
     _slug.dispose();
     _archivoRemoto.dispose();
+    _desdeMb.dispose();
+    _hastaMb.dispose();
     _kernelSlug.dispose();
     _tabs.dispose();
     super.dispose();
@@ -135,6 +225,110 @@ class _KagglePantallaState extends State<KagglePantalla>
       if (mounted) setState(() => _estado = 'Bajado: ${destino.path}');
     } catch (e) {
       if (mounted) setState(() => _estado = 'ERROR: $e');
+    } finally {
+      k.cerrar();
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
+  /// owner/slug del campo dataset (acepta «owner/slug» o solo slug).
+  (String?, String) _ownerSlugDataset() {
+    final t = _slug.text.trim();
+    final i = t.indexOf('/');
+    if (i > 0) return (t.substring(0, i), t.substring(i + 1));
+    return (null, t);
+  }
+
+  void _logRango(String linea) {
+    if (!mounted) return;
+    setState(() {
+      _logRangos.insert(0, linea);
+      if (_logRangos.length > 8) _logRangos.removeLast();
+    });
+  }
+
+  static String _fmtBytes(int b) => b >= 1024 * 1024
+      ? '${(b / (1024 * 1024)).toStringAsFixed(1)} MiB'
+      : b >= 1024
+          ? '${(b / 1024).toStringAsFixed(1)} KiB'
+          : '$b B';
+
+  Future<void> _consultarTotal() async {
+    final cuenta = _cuenta;
+    final (owner, slug) = _ownerSlugDataset();
+    final archivo = _archivoRemoto.text.trim();
+    if (cuenta == null || slug.isEmpty || archivo.isEmpty) {
+      _logRango('Cargá cuenta en Ajustes y completá owner/slug + archivo');
+      return;
+    }
+    final k = KaggleService();
+    setState(() => _ocupado = true);
+    try {
+      final total = await k.totalArchivoDataset(
+          cuenta: cuenta, datasetSlug: slug, archivo: archivo, owner: owner);
+      if (mounted) {
+        setState(() => _totalRemoto = total);
+        _logRango('Total remoto: ${_fmtBytes(total)} ($total bytes)');
+      }
+    } catch (e) {
+      _logRango('ERROR consultando total: $e');
+    } finally {
+      k.cerrar();
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
+  Future<void> _bajarRango() async {
+    final cuenta = _cuenta;
+    final (owner, slug) = _ownerSlugDataset();
+    final archivo = _archivoRemoto.text.trim();
+    if (cuenta == null || slug.isEmpty || archivo.isEmpty) {
+      _logRango('Cargá cuenta en Ajustes y completá owner/slug + archivo');
+      return;
+    }
+    final desdeMb = double.tryParse(_desdeMb.text.trim()) ?? 0;
+    final hastaMb = double.tryParse(_hastaMb.text.trim());
+    final desde = (desdeMb * 1024 * 1024).round();
+    final hasta =
+        hastaMb == null ? null : (hastaMb * 1024 * 1024).round();
+    if (desde < 0 || (hasta != null && hasta <= desde)) {
+      _logRango('Rango inválido: desde debe ser menor que hasta');
+      return;
+    }
+    final ruta = await elegirDestinoGuardar(archivo);
+    if (ruta == null) return;
+    final destino = File(ruta);
+    final k = KaggleService();
+    setState(() {
+      _ocupado = true;
+      _progresoRango = 0;
+    });
+    _logRango(
+        'Bajando rango ${_fmtBytes(desde)}..${hasta == null ? 'fin' : _fmtBytes(hasta)} '
+        'de ${owner ?? cuenta.user}/$slug/$archivo en bloques de 8 MiB…');
+    try {
+      final bajados = await k.descargarRangoDataset(
+        cuenta: cuenta,
+        datasetSlug: slug,
+        archivo: archivo,
+        destino: destino,
+        desde: desde,
+        hasta: hasta,
+        owner: owner,
+        onProgreso: (b, t) {
+          if (mounted) {
+            setState(() => _progresoRango = t == 0 ? 0 : b / t);
+          }
+        },
+      );
+      _logRango(
+          'Listo: bajaron ${_fmtBytes(bajados)} en esta corrida → $ruta');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Descarga por rangos lista: $ruta')));
+      }
+    } catch (e) {
+      _logRango('ERROR: $e (reintentá: reanuda desde el parcial)');
     } finally {
       k.cerrar();
       if (mounted) setState(() => _ocupado = false);
@@ -379,38 +573,8 @@ class _KagglePantallaState extends State<KagglePantalla>
         );
 
     return Column(children: [
-      Container(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLowest,
-          border: Border(bottom: BorderSide(color: cs.outlineVariant)),
-        ),
-        child: Row(children: [
-          const Text('LLMLab',
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-          const SizedBox(width: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            decoration: BoxDecoration(
-              color: const Color(0xFF2456C8),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Text('K  Kaggle',
-                style: TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.bold)),
-          ),
-          const Spacer(),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF2456C8),
-                foregroundColor: Colors.white),
-            onPressed: () => _tabs.animateTo(1),
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Nuevo kernel'),
-          ),
-        ]),
-      ),
-      TabBar(controller: _tabs, tabs: const [
+      if (!widget.encabezadoExterno)
+        TabBar(controller: _tabs, tabs: const [
         Tab(icon: Icon(Icons.dashboard_rounded), text: 'Resumen'),
         Tab(icon: Icon(Icons.terminal_rounded), text: 'Kernel'),
         Tab(icon: Icon(Icons.folder_rounded), text: 'Archivos'),
@@ -432,8 +596,20 @@ class _KagglePantallaState extends State<KagglePantalla>
           ),
           child: TabBarView(controller: _tabs, children: [
         ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Kaggle',
-              style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+          Row(children: [
+            const Expanded(
+              child: Text('Kaggle',
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF2456C8),
+                  foregroundColor: Colors.white),
+              onPressed: () => _tabs.animateTo(1),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Nuevo kernel'),
+            ),
+          ]),
           const SizedBox(height: 2),
           const Text(
               'Gestiona tus kernels, datasets y modelos de Kaggle. '
@@ -776,7 +952,7 @@ class _KagglePantallaState extends State<KagglePantalla>
               child: TextField(
                 controller: _slug,
                 decoration: const InputDecoration(
-                    labelText: 'dataset slug',
+                    labelText: 'owner/slug del dataset',
                     border: OutlineInputBorder(),
                     isDense: true),
               ),
@@ -796,8 +972,86 @@ class _KagglePantallaState extends State<KagglePantalla>
           OutlinedButton.icon(
             onPressed: _ocupado ? null : _bajar,
             icon: const Icon(Icons.download_rounded),
-            label: const Text('Bajar archivo'),
+            label: const Text('Bajar archivo entero'),
           ),
+          const Divider(height: 40),
+          const Text('Bajar por rangos (como HF, bloques de 8 MiB)',
+              style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          const Text(
+              'Usa el owner/slug y archivo de arriba. Kaggle redirige '
+              'a GCS y se pide solo el rango, con reintento por bloque '
+              'y reanudación si ya hay un parcial.',
+              style: TextStyle(fontSize: 12)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _desdeMb,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                    labelText: 'desde (MiB)',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _hastaMb,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                    labelText: 'hasta (MiB, vacío = fin)',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              onPressed: _ocupado ? null : _consultarTotal,
+              icon: const Icon(Icons.straighten_rounded),
+              label: const Text('Consultar total'),
+            ),
+          ]),
+          if (_totalRemoto != null) ...[
+            const SizedBox(height: 8),
+            Text('Total remoto: ${_fmtBytes(_totalRemoto!)}'),
+            RangeSlider(
+              values: RangeValues(
+                (double.tryParse(_desdeMb.text) ?? 0)
+                    .clamp(0, _totalRemoto! / (1024 * 1024)),
+                (double.tryParse(_hastaMb.text) ??
+                        _totalRemoto! / (1024 * 1024))
+                    .clamp(0, _totalRemoto! / (1024 * 1024)),
+              ),
+              min: 0,
+              max: _totalRemoto! / (1024 * 1024),
+              labels: RangeLabels(_desdeMb.text, _hastaMb.text),
+              onChanged: _ocupado
+                  ? null
+                  : (v) => setState(() {
+                        _desdeMb.text = v.start.toStringAsFixed(1);
+                        _hastaMb.text = v.end.toStringAsFixed(1);
+                      }),
+            ),
+          ],
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: _ocupado ? null : _bajarRango,
+            icon: const Icon(Icons.download_rounded),
+            label: const Text('Descargar rango a archivo…'),
+          ),
+          if (_ocupado && _progresoRango > 0) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: _progresoRango),
+            Text('${(_progresoRango * 100).toStringAsFixed(0)}% del rango',
+                style: const TextStyle(fontSize: 12)),
+          ],
+          if (_logRangos.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (final l in _logRangos)
+              Text(l, style: const TextStyle(fontSize: 12)),
+          ],
         ]),
           ]),
         ),

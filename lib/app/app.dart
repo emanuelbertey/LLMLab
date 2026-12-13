@@ -73,6 +73,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int _indice = 0;
   final _generarKey = GlobalKey<GenerarPantallaState>();
+  final _kaggleKey = GlobalKey<KagglePantallaState>();
   final _cuerpoKey = GlobalKey();
 
   @override
@@ -84,7 +85,9 @@ class _ShellState extends State<Shell> {
       index: _indice,
       children: [
         for (var i = 0; i < _secciones.length; i++)
-          if (_secciones[i].titulo == 'Generar')
+          if (_secciones[i].titulo == 'Kaggle')
+            KagglePantalla(key: _kaggleKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Generar')
             GenerarPantalla(
                 key: _generarKey,
                 encabezadoExterno: escritorio,
@@ -106,9 +109,6 @@ class _ShellState extends State<Shell> {
               border: Border.all(color: cs.outlineVariant),
             ),
             child: Column(children: [
-              const SizedBox(height: 16),
-              Image.asset('assets/icon.png',
-                  width: 84, height: 84, fit: BoxFit.contain),
               const SizedBox(height: 16),
               for (var i = 0; i < _secciones.length; i++)
                 Padding(
@@ -157,23 +157,77 @@ class _ShellState extends State<Shell> {
                 ),
             ]),
           );
-      final fila = Row(children: [barra, Expanded(child: cuerpo)]);
-      // Generar: barra superior a todo el ancho, arriba de la barra
-      // izquierda (referencia_uno). El resto: sin barra superior.
+      // Barra superior COMÚN en todas las secciones (icono + LLMLab +
+      // badge), misma altura fija siempre: cambiar de pestaña no
+      // desplaza nada. Solo Generar suma sus pestañas centradas y
+      // acciones en esa misma barra.
+      Widget barraSuperior() {
+        if (_secciones[_indice].titulo == 'Kaggle') {
+          return ListenableBuilder(
+            listenable: _kaggleKey.currentState!.cambios,
+            builder: (context, _) =>
+                _kaggleKey.currentState!.encabezado(context),
+          );
+        }
+        if (esGenerar) {
+          return ListenableBuilder(
+            listenable: _generarKey.currentState!.cambios,
+            builder: (context, _) =>
+                _generarKey.currentState!.encabezado(context),
+          );
+        }
+        final seccion = _secciones[_indice];
+        return Container(
+          height: 76,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: cs.outlineVariant),
+          ),
+          child: Row(children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset('assets/icon.png',
+                  width: 44, height: 44, fit: BoxFit.contain),
+            ),
+            const SizedBox(width: 10),
+            const Text('LLMLab',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            const SizedBox(width: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [
+                  Color(0xFF2B5CFF),
+                  Color(0xFF7C5CFC),
+                ]),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(seccion.titulo,
+                  style: const TextStyle(
+                      color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+          ]),
+        );
+      }
+
+      // Barra superior a lo largo de TODA la ventana (de punta a
+      // punta, tambien sobre la barra izquierda), altura fija 76 en
+      // todas las secciones: nada se desplaza al cambiar de pestana.
       return Scaffold(
-        body: esGenerar
-            ? Column(children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                  child: ListenableBuilder(
-                    listenable: _generarKey.currentState!.cambios,
-                    builder: (context, _) =>
-                        _generarKey.currentState!.encabezado(context),
-                  ),
-                ),
-                Expanded(child: fila),
-              ])
-            : fila,
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: barraSuperior(),
+          ),
+          Expanded(
+            child: Row(children: [
+              barra,
+              Expanded(child: cuerpo),
+            ]),
+          ),
+        ]),
       );
     }
     return Scaffold(

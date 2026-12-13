@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/colab_service.dart';
 import 'colab_runtime.dart';
 
 void _copyText(BuildContext context, String text) {
@@ -58,7 +59,16 @@ print("Python:", sys.version.split()[0])''';
     _runtime.onInputRequest = _askInput;
     // Celda de ejemplo precargada para probar al instante.
     _cells.add(_Cell(_helloWorld));
-    _connect();
+    if (ColabService().demo) {
+      // Demo --dev: kernel simulado conectado, sin cuenta ni red.
+      _connected = true;
+      _connStatus = 'Kernel conectado · demo (--dev) · CPU Std';
+      _cells.first.output =
+          'Hola Mundo desde Colab 🚀\nPython: 3.12 (demo)';
+      _cells.first.status = 'ok';
+    } else {
+      _connect();
+    }
   }
 
   Future<String?> _askInput(String prompt, bool password) async {
@@ -141,6 +151,17 @@ print("Python:", sys.version.split()[0])''';
       _runningIndex = i;
     });
     try {
+      if (ColabService().demo) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        if (mounted) {
+          setState(() {
+            cell.output =
+                'Hola Mundo desde Colab 🚀\nPython: 3.12 (demo)';
+            cell.status = 'ok';
+          });
+        }
+        return;
+      }
       final res = await _runtime.execute(
         cell.code.text,
         onTick: (partial) {
@@ -175,7 +196,8 @@ print("Python:", sys.version.split()[0])''';
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Colab Python ${_connected ? "●" : "○"}'),
+        title: Text(
+            'Colab Python ${_connected ? "●" : "○"}${ColabService().demo ? ' · demo (--dev)' : ''}'),
         actions: [
           if (_runningIndex != null) ...[
             IconButton(

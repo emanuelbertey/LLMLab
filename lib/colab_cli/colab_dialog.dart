@@ -7,24 +7,34 @@ import 'colab_auth.dart';
 import 'colab_cells_screen.dart';
 import 'colab_config.dart';
 import 'colab_cuentas_sql.dart';
-import 'colab_keep_alive.dart';
 import 'colab_sessions.dart';
 import 'colab_tasks_screen.dart';
 import '../services/colab_service.dart';
-import '../services/nativo.dart';
 import '../services/settings.dart';
 import '../services/status_notifier.dart';
+import '../app/widgets/colab_ping_log.dart';
 
 /// Diálogo de gestión de Colab: autenticación (loopback), sesiones, keep-alive.
 /// El keep-alive vive en [ColabService] (singleton), por eso NO se detiene
 /// al cerrar este diálogo: sigue corriendo en segundo plano.
 Future<void> showColabDialog(BuildContext context) async {
-  final auth = ColabAuth();
-  final sessions = ColabSessions(auth);
+  // Mismo auth/sesiones que la pestaña Colab (ColabService): el estado
+  // es uno solo, lo que pasa acá se ve allá sin reabrir nada.
+  final auth = ColabService().auth;
+  final sessions = ColabService().sesionesApi;
 
   // La precarga nunca puede matar el tap: si la SQL de cuentas está
   // rota se muestra el error en vez de pantalla negra.
   String? preloadError;
+  if (ColabService().demo) {
+    // Demo --dev: sin cuenta ni red, sesión simulada del servicio.
+    if (!context.mounted) return;
+    await showDialog(
+      context: context,
+      builder: (ctx) => _ColabDialogBody(auth: auth, sessions: sessions),
+    );
+    return;
+  }
   try {
     await auth.loadTokens();
     // Las llaves que se guardaron en "agregar llaves" vuelven solas a
@@ -79,7 +89,7 @@ class _ColabDialogBody extends StatefulWidget {
 class _ColabDialogBodyState extends State<_ColabDialogBody> {
   bool _loading = false;
   String? _error;
-  List<ColabSession> _sessions = [];
+  List<ColabSession> _sessions = ColabService().sesiones;
 
   /// Repinta el log del ping cada 5s mientras el diálogo siga abierto.
   Timer? _relojLog;
@@ -87,7 +97,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
   @override
   void initState() {
     super.initState();
-    if (widget.auth.isAuthenticated) {
+    if (ColabService().autenticado) {
       _loadSessions();
     }
     _relojLog = Timer.periodic(const Duration(seconds: 5), (_) async {
@@ -125,10 +135,19 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
   }
 
   Future<void> _loadSessions() async {
+    if (ColabService().demo) {
+      if (mounted) {
+        setState(() {
+          _sessions = ColabService().sesiones;
+          _loading = false;
+        });
+      }
+      return;
+    }
     if (mounted) setState(() => _loading = true);
     try {
       _sessions = await widget.sessions.list();
-      ColabService().activeSessionCount = _sessions.length;
+      ColabService().registrarSesiones(_sessions);
       StatusNotifier.instance.refresh();
       // Listar no arranca nada (así está bien): el auto-inicio es solo
       // al CREAR la celda (ver _createSession).
@@ -142,7 +161,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
             _sessions.any((s) => s.endpoint == muerto)) {
           await widget.sessions.unassign(muerto);
           _sessions = await widget.sessions.list();
-          ColabService().activeSessionCount = _sessions.length;
+          ColabService().registrarSesiones(_sessions);
           if (mounted) {
             setState(() {
               _error = 'Celda muerta (${ColabService().espejoError}): '
@@ -158,6 +177,18 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
   }
 
   Future<void> _createSession() async {
+    if (ColabService().demo) {
+      if (ColabService().sesiones.isEmpty) {
+        ColabService().demo = false;
+        ColabService().activarDemo();
+      }
+      if (mounted) {
+        setState(() => _sessions = ColabService().sesiones);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('demo (--dev): sesión simulada, sin cuenta')));
+      }
+      return;
+    }
     // Elegir acelerador antes de asignar.
     if (!mounted) return;
     final choice = await showModalBottomSheet<ColabAccelerator>(
@@ -348,7 +379,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!widget.auth.isAuthenticated) ...[
+            if (!ColabService().autenticado) ...[
               const Icon(Icons.cloud_off, size: 48, color: Colors.grey),
               const SizedBox(height: 12),
               const Text('No autenticado con Google Colab'),
@@ -371,12 +402,15 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                 ),
               ),
             ],
-            if (widget.auth.isAuthenticated) ...[
+            if (ColabService().autenticado) ...[
               Row(
                 children: [
                   const Icon(Icons.check_circle, color: Colors.green, size: 20),
                   const SizedBox(width: 8),
-                  const Expanded(child: Text('Autenticado')),
+                  Expanded(
+                      child: Text(ColabService().demo
+                          ? 'Autenticado · demo (--dev)'
+                          : 'Autenticado')),
                   IconButton(
                     onPressed: _loading ? null : _showKeysDialog,
                     tooltip: ColabConfig.usingCustomKeys
@@ -386,7 +420,9 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                   ),
                   TextButton(
                     onPressed: () async {
+                      if (ColabService().demo) return;
                       await widget.auth.logout();
+                      ColabService().registrarLogout();
                       if (mounted) setState(() {});
                     },
                     child: const Text('Salir'),
@@ -437,7 +473,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                           style: const TextStyle(fontSize: 12),
                           overflow: TextOverflow.ellipsis),
                       subtitle: Text(
-                          '${s.variant} · ${s.machineShape == 1 ? "High-RAM" : "Std"}',
+                          '${s.tipoLabel} · ${s.formaLabel}',
                           style:
                               const TextStyle(fontSize: 11, color: Colors.grey)),
                       trailing: Row(
@@ -471,20 +507,10 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                                     setState(() => _loading = true);
                                   }
                                   try {
-                                    await widget.sessions.unassign(s.endpoint);
-                                    // Soltada: se frena TODO el ping (Dart +
-                                    // nativo). Soltar = quitar ping.
-                                    final svc = ColabService();
-                                    if (svc.activeEndpoint == s.endpoint) {
-                                      try {
-                                        svc.pingDart.stop();
-                                      } catch (_) {}
-                                      try {
-                                        await Nativo.stopPing();
-                                      } catch (_) {}
-                                      svc.activeEndpoint = null;
-                                      svc.espejoDart = '';
-                                    }
+                                    // Soltar = desconectar de verdad:
+                                    // unassign + frenar ping (servicio).
+                                    await ColabService()
+                                        .desconectarSesion(s.endpoint);
                                     await _loadSessions();
                                   } catch (e) {
                                     if (mounted) {
@@ -532,19 +558,21 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Icon(Icons.timer, size: 16, color: Colors.blue),
                       const SizedBox(width: 6),
                       Expanded(
                           child: Text(
-                              'Ping cada 60s: ${ColabService().activeEndpoint} '
-                              '(${ColabKeepAlive.fmtDur(ColabService().espejoElapsed)} · '
-                              '${ColabService().espejoPings} pings)'
-                              '${ColabService().espejoUltimoPing.isNotEmpty ? '\nlog: ${ColabService().espejoUltimoPing}' : ''}'
-                              '${ColabService().espejoDart.isNotEmpty ? '\n${ColabService().espejoDart}' : ''}'
-                              '${ColabService().pingLog.isNotEmpty ? '\nlog:\n${ColabService().pingLog.reversed.take(8).join('\n')}' : ''}',
+                              'Ping cada 60s · Pings: '
+                              '${ColabService().pingsTotales}'
+                              '${ColabService().ultimoPingHora != null ? ' · último ${ColabService().ultimoPingHora} ok' : ''}',
                               style: const TextStyle(fontSize: 12))),
+                      OutlinedButton.icon(
+                        onPressed: () => showColabPingLog(context),
+                        icon: const Icon(Icons.receipt_long_rounded,
+                            size: 16),
+                        label: const Text('Log'),
+                      ),
                     ],
                   ),
                 ),
@@ -601,7 +629,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cerrar'),
         ),
-        if (!widget.auth.isAuthenticated)
+        if (!ColabService().autenticado)
           FilledButton(
             onPressed: _loading ? null : _startLogin,
             child: const Text('Iniciar sesión'),

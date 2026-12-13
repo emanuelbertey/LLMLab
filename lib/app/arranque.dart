@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/clave_sesion.dart';
+import '../services/colab_service.dart';
 import '../services/settings.dart';
 import 'ajustes_api.dart';
 import 'dev_cli.dart';
@@ -64,6 +65,8 @@ class _ArranqueState extends State<Arranque> {
         if (d.baseUrl != null) a.baseUrl = d.baseUrl!;
         if (d.modelo != null) a.modelo = d.modelo!;
         await a.guardar();
+        // Demo Colab sin cuenta: solo --dev, nunca en uso normal.
+        ColabService().activarDemo();
       }
       if (!mounted) return;
       setState(() => _listo = true);

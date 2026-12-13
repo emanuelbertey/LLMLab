@@ -34,3 +34,8 @@ String conSufijo(String ruta, String sufijo) {
 
 Future<String> carpetaSoporte() async =>
     (await getApplicationSupportDirectory()).path;
+
+/// Elige dónde guardar un archivo (diálogo de guardar del sistema).
+Future<String?> elegirDestinoGuardar(String nombreSugerido) async {
+  return FilePicker.platform.saveFile(fileName: nombreSugerido);
+}
