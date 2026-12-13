@@ -72,20 +72,28 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int _indice = 0;
+  final _generarKey = GlobalKey<GenerarPantallaState>();
+  final _cuerpoKey = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
     final escritorio =
         Platform.isWindows || Platform.isLinux || Platform.isMacOS;
     final cuerpo = IndexedStack(
+      key: _cuerpoKey,
       index: _indice,
-      children: [for (final s in _secciones) s.pantalla],
+      children: [
+        for (var i = 0; i < _secciones.length; i++)
+          if (_secciones[i].titulo == 'Generar')
+            GenerarPantalla(key: _generarKey, encabezadoExterno: escritorio)
+          else
+            _secciones[i].pantalla,
+      ],
     );
     if (escritorio) {
       final cs = Theme.of(context).colorScheme;
-      return Scaffold(
-        body: Row(children: [
-          Container(
+      final esGenerar = _secciones[_indice].titulo == 'Generar';
+      final barra = Container(
             width: 216,
             margin: const EdgeInsets.fromLTRB(12, 12, 0, 12),
             decoration: BoxDecoration(
@@ -144,9 +152,24 @@ class _ShellState extends State<Shell> {
                   ),
                 ),
             ]),
-          ),
-          Expanded(child: cuerpo),
-        ]),
+          );
+      final fila = Row(children: [barra, Expanded(child: cuerpo)]);
+      // Generar: barra superior a todo el ancho, arriba de la barra
+      // izquierda (referencia_uno). El resto: sin barra superior.
+      return Scaffold(
+        body: esGenerar
+            ? Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: ListenableBuilder(
+                    listenable: _generarKey.currentState!.cambios,
+                    builder: (context, _) =>
+                        _generarKey.currentState!.encabezado(context),
+                  ),
+                ),
+                Expanded(child: fila),
+              ])
+            : fila,
       );
     }
     return Scaffold(

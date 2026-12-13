@@ -23,10 +23,14 @@ import '../widgets/comunes.dart';
 /// - **Vista previa**: lo generado en memoria, antes de guardar.
 /// Nada se escribe hasta "Guardar en disco..." con destino elegido.
 class GenerarPantalla extends StatefulWidget {
-  const GenerarPantalla({super.key});
+  /// En escritorio la barra superior va a todo el ancho, arriba de la
+  /// barra izquierda (como referencia_uno), y la dibuja la shell con
+  /// [GenerarPantallaState.encabezado]. En móvil va dentro de la pantalla.
+  final bool encabezadoExterno;
+  const GenerarPantalla({super.key, this.encabezadoExterno = false});
 
   @override
-  State<GenerarPantalla> createState() => _GenerarPantallaState();
+  State<GenerarPantalla> createState() => GenerarPantallaState();
 }
 
 /// Bloque de la cadena de diálogo: un `role` y su texto (con variables).
@@ -40,7 +44,7 @@ class _BloqueDialogo {
   void dispose() => texto.dispose();
 }
 
-class _GenerarPantallaState extends State<GenerarPantalla>
+class GenerarPantallaState extends State<GenerarPantalla>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
   int _cantidad = 60;
@@ -49,6 +53,15 @@ class _GenerarPantallaState extends State<GenerarPantalla>
   bool _corriendo = false;
   List<FilaDataset> _generadas = const [];
   String _estado = 'Genera en memoria. Nada se guarda solo.';
+
+  /// Avisa a la shell para redibujar el encabezado externo.
+  final cambios = ValueNotifier<int>(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    cambios.value++;
+  }
 
   final _premisas =
       TextEditingController(text: premisasEjemplo.join('\n'));
@@ -1034,7 +1047,7 @@ class _GenerarPantallaState extends State<GenerarPantalla>
   Widget _campo(String etiqueta, TextEditingController c,
       {int? minLineas, int? maxLineas, String? ayuda, bool mono = false}) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: EdgeInsets.only(bottom: ayuda == null ? 8 : 20),
       child: TextField(
         controller: c,
         enabled: !_corriendo,
@@ -1428,82 +1441,134 @@ class _GenerarPantallaState extends State<GenerarPantalla>
     ]);
   }
 
-  @override
-  Widget build(BuildContext context) {
+  static const _nombres = ['Crear', 'Chat', 'Ejemplos', 'Vista previa'];
+
+  /// Barra superior de Generar (solo esta sección): LLMLab, pestañas
+  /// Crear/Chat/Ejemplos/Vista previa y Exportar/Guardar/Generar ahora.
+  Widget encabezado(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final bloqueado = _guardandoChat || _enviando || _corriendo;
-    const nombres = ['Crear', 'Chat', 'Ejemplos', 'Vista previa'];
-    return Column(children: [
-      Container(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerLowest,
-          border: Border(bottom: BorderSide(color: cs.outlineVariant)),
-        ),
-        child: Row(children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: Image.asset('assets/icon.png',
-                width: 40, height: 40, fit: BoxFit.contain),
+    Widget pill(int i) {
+      final sel = _tabs.index == i;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _tabs.animateTo(i),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            decoration: BoxDecoration(
+              color: sel ? cs.surfaceContainerLowest : cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+              border: Border(
+                  bottom: BorderSide(
+                      color: sel ? const Color(0xFF2F6BFF) : Colors.transparent,
+                      width: 3)),
+            ),
+            child: Text(_nombres[i],
+                style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: sel ? cs.onSurface : cs.onSurfaceVariant)),
           ),
-          const SizedBox(width: 10),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        ),
+      );
+    }
+
+    final fila = Row(children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.asset('assets/icon.png',
+            width: 44, height: 44, fit: BoxFit.contain),
+      ),
+      const SizedBox(width: 10),
+      Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             const Text('LLMLab',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
                   color: cs.primaryContainer,
                   borderRadius: BorderRadius.circular(8)),
               child: Text('Generar datos sintéticos',
-                  style: TextStyle(
-                      fontSize: 11, color: cs.onPrimaryContainer)),
+                  style:
+                      TextStyle(fontSize: 11, color: cs.onPrimaryContainer)),
             ),
           ]),
-          const SizedBox(width: 24),
-          for (var i = 0; i < nombres.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                label: Text(nombres[i]),
-                selected: _tabs.index == i,
-                showCheckmark: false,
-                onSelected: (_) => _tabs.animateTo(i),
-              ),
-            ),
-          const Spacer(),
-          OutlinedButton.icon(
-            onPressed: bloqueado ? null : _descargarChatJson,
-            icon: const Icon(Icons.download_rounded, size: 18),
-            label: const Text('Exportar JSON'),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton.icon(
-            onPressed: bloqueado ? null : _guardarChat,
-            icon: const Icon(Icons.save_rounded, size: 18),
-            label: const Text('Guardar'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            onPressed: bloqueado ? null : _generarConIa,
-            icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-            label: Text(_enviando ? 'Generando…' : 'Generar ahora'),
-          ),
-        ]),
+      const SizedBox(width: 32),
+      for (var i = 0; i < _nombres.length; i++) pill(i),
+      const Spacer(),
+      OutlinedButton.icon(
+        onPressed: bloqueado ? null : _descargarChatJson,
+        icon: const Icon(Icons.download_rounded, size: 18),
+        label: const Text('Exportar JSON'),
       ),
+      const SizedBox(width: 8),
+      OutlinedButton.icon(
+        onPressed: bloqueado ? null : _guardarChat,
+        icon: const Icon(Icons.save_rounded, size: 18),
+        label: const Text('Guardar'),
+      ),
+      const SizedBox(width: 8),
+      FilledButton.icon(
+        style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF2F6BFF),
+            foregroundColor: Colors.white),
+        onPressed: bloqueado ? null : _generarConIa,
+        icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+        label: Text(_enviando ? 'Generando…' : 'Generar ahora'),
+      ),
+    ]);
+    return Container(
+      height: 76,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: LayoutBuilder(
+        builder: (context, c) => c.maxWidth < 980
+            ? SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(width: 980, child: fila))
+            : fila,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(children: [
+      if (!widget.encabezadoExterno)
+        Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: encabezado(context)),
       if (_corriendo || _enviando) const LinearProgressIndicator(),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Text(_estado, style: const TextStyle(fontSize: 12)),
-        ),
-      ),
       Expanded(
         child: TabBarView(
           controller: _tabs,
           children: [_tabCrear(), _tabChat(), _tabEjemplos(), _tabVista()],
         ),
+      ),
+      Container(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: cs.outlineVariant)),
+        ),
+        child: Row(children: [
+          Expanded(
+              child: Text(_estado,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))),
+          Text('Modo: ${_nombres[_tabs.index]}',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        ]),
       ),
     ]);
   }
