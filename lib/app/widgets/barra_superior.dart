@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 /// ventana centradas en el espacio libre y acciones a la derecha.
 /// Igual en las 7 secciones, sin excepciones.
 class BarraSuperiorSeccion extends StatelessWidget {
+  /// Etiqueta de sección y nombres de pestañas: llegan YA traducidos
+  /// por la pantalla llamante (con `t(...)`); acá solo va la marca.
   final String seccion;
   final List<(String, bool, VoidCallback?)> pestanas;
   final List<Widget> acciones;

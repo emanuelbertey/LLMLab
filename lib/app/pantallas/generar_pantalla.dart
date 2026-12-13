@@ -14,6 +14,7 @@ import '../../dataset/repositorio.dart';
 import '../../translate/proveedor.dart';
 import '../../translate/proveedor_openai.dart';
 import '../ajustes_api.dart';
+import '../i18n.dart';
 import '../widgets/barra_superior.dart';
 import '../widgets/comunes.dart';
 
@@ -59,7 +60,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
   bool _parseoJson = false;
   bool _corriendo = false;
   List<FilaDataset> _generadas = const [];
-  String _estado = 'Genera en memoria. Nada se guarda solo.';
+  // null = estado inicial (se traduce al mostrar, sigue el idioma).
+  String? _estado;
 
   /// Avisa a la shell para redibujar el encabezado externo.
   final cambios = ValueNotifier<int>(0);
@@ -134,9 +136,17 @@ class GenerarPantallaState extends State<GenerarPantalla>
     final mm = ahora.minute.toString().padLeft(2, '0');
     _registroGeneracion.insert(
         0,
-        '$hh:$mm · +$filas filas · total ${_generadas.length} · $modo'
-        '${descartadas > 0 ? ' · $descartadas descartadas' : ''}');
+        t('generar.registro_linea', {
+              'hora': '$hh:$mm',
+              'n': filas,
+              'total': _generadas.length,
+              'modo': modo,
+            }) +
+            (descartadas > 0
+                ? t('generar.registro_descartadas', {'n': descartadas})
+                : ''));
   }
+
   // Reglas que debe cumplir la respuesta del modelo (una por línea).
   final _reglas = TextEditingController();
   // Pedido manual: prompt propio que se antepone a la conversación
@@ -155,7 +165,13 @@ class GenerarPantallaState extends State<GenerarPantalla>
       ..addListener(() {
         if (mounted) setState(() {});
       });
-    for (final c in [_premisas, _personajes, _lugares, _instruccion, _entrada]) {
+    for (final c in [
+      _premisas,
+      _personajes,
+      _lugares,
+      _instruccion,
+      _entrada
+    ]) {
       c.addListener(() {
         if (mounted) setState(() {});
       });
@@ -199,7 +215,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
       _instruccion.text = e.instruccion;
       _entrada.text = e.entrada;
       _salida.text = e.salida;
-      _estado = 'Ejemplo cargado: ${e.nombre}. Editá lo que quieras en Crear.';
+      _estado = t('generar.ejemplo_cargado', {'nombre': e.nombre});
     });
     _tabs.animateTo(0);
   }
@@ -212,7 +228,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
       {bool usarApi = false}) async {
     final entrada = ParseoFlujo.parsearEntrada(_entradaJson.text);
     final flujo = _flujoJson.text.trim();
-    if (flujo.isEmpty) throw const FormatException('flujo JSON vacío');
+    if (flujo.isEmpty) throw FormatException(t('generar.flujo_json_vacio'));
     final premisas = _lineas(_premisas.text);
     final pers = _lineas(_personajes.text);
     final lugs = _lineas(_lugares.text);
@@ -243,7 +259,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
                 instruccion: base.instruccion, entrada: base.entrada),
             temperatura: 0.8);
         out.add(ParseoFlujo.desdeFlujo(vars, flujo, salida: texto.trim()));
-        if (mounted) setState(() => _estado = 'Generando ${i + 1}/$_cantidad…');
+        if (mounted)
+          setState(() => _estado = t('generar.generando_progreso',
+              {'actual': i + 1, 'total': _cantidad}));
       }
       return out;
     }
@@ -297,7 +315,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
     };
     setState(() {
       _flujoJson.text = const JsonEncoder.withIndent('  ').convert(flujo);
-      _estado = 'Flujo cargado desde la cadena de diálogo';
+      _estado = t('generar.flujo_cargado_cadena');
     });
   }
 
@@ -306,17 +324,15 @@ class GenerarPantallaState extends State<GenerarPantalla>
   Future<void> _generar({bool conApi = false}) async {
     final usarApi = _usarModelo || conApi;
     if (!_parseoJson && _instruccion.text.trim().isEmpty) {
-      setState(() => _estado = 'La plantilla de instrucción está vacía');
+      setState(() => _estado = t('generar.plantilla_instruccion_vacia'));
       return;
     }
     ProveedorOpenAI? proveedor;
     if (usarApi) {
       final cfg = AjustesApi.instancia.proveedor;
       if (!cfg.valido) {
-        setState(() => _estado =
-            'Activaste «Usar modelo (API)» pero falta ${_queFaltaApi(cfg)}. '
-            'Elegí el modelo acá o cargalo en Ajustes. '
-            'No generé con plantillas.');
+        setState(() =>
+            _estado = t('generar.api_falta', {'falta': _queFaltaApi(cfg)}));
         return;
       }
       proveedor = ProveedorOpenAI(cfg);
@@ -326,12 +342,15 @@ class GenerarPantallaState extends State<GenerarPantalla>
     final pers = _lineas(_personajes.text);
     final lugs = _lineas(_lugares.text);
     final modo = usarApi
-        ? 'Crear · con ${AjustesApi.instancia.perfilParaUsar.nombre}/'
-            '${AjustesApi.instancia.perfilParaUsar.modelo}'
-        : 'Crear · sin API, plantillas';
+        ? t('generar.modo_crear_con_modelo', {
+            'perfil': AjustesApi.instancia.perfilParaUsar.nombre,
+            'modelo': AjustesApi.instancia.perfilParaUsar.modelo,
+          })
+        : t('generar.modo_crear_sin_api');
     setState(() {
       _corriendo = true;
-      _estado = 'Generando $_cantidad filas · $modo…';
+      _estado =
+          t('generar.generando_filas_modo', {'n': _cantidad, 'modo': modo});
     });
     try {
       final filas = _parseoJson
@@ -344,9 +363,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
                   listaLugares: lugs,
                   plantillaInstruccion: _instruccion.text.trim(),
                   plantillaEntrada: _entrada.text.trim(),
-                  progreso: (h, t) {
+                  progreso: (h, total) {
                     if (mounted) {
-                      setState(() => _estado = 'Generando $h/$t · $modo…');
+                      setState(() => _estado = t(
+                          'generar.generando_progreso_modo',
+                          {'actual': h, 'total': total, 'modo': modo}));
                     }
                   })
               : gen.porPlantilla(
@@ -363,13 +384,16 @@ class GenerarPantallaState extends State<GenerarPantalla>
           _generadas = [..._generadas, ...filas];
           _ultimoModo = modo;
           _registrar(filas.length, modo);
-          _estado = 'Agregadas ${filas.length} filas · $modo · '
-              'total ${_generadas.length} en Vista previa.';
+          _estado = t('generar.agregadas_filas', {
+            'n': filas.length,
+            'modo': modo,
+            'total': _generadas.length,
+          });
         });
         _tabs.animateTo(3);
       }
     } catch (e) {
-      if (mounted) setState(() => _estado = 'ERROR: $e');
+      if (mounted) setState(() => _estado = t('generar.error', {'error': e}));
     } finally {
       proveedor?.cerrar();
       if (mounted) setState(() => _corriendo = false);
@@ -385,7 +409,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
     String? ruta;
     if (Platform.isAndroid) {
       ruta = await FilePicker.platform.saveFile(
-        dialogTitle: 'Guardar JSONL como…',
+        dialogTitle: t('generar.guardar_jsonl_como'),
         fileName: 'generado.jsonl',
         bytes: Uint8List.fromList(utf8.encode(RepositorioDataset.textoJsonl(
             filas,
@@ -394,7 +418,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
       );
     } else {
       ruta = await FilePicker.platform.saveFile(
-        dialogTitle: 'Guardar JSONL como…',
+        dialogTitle: t('generar.guardar_jsonl_como'),
         fileName: 'generado.jsonl',
       );
       if (ruta != null) {
@@ -405,9 +429,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
     }
     if (!mounted) return;
     setState(() => _estado = ruta == null
-        ? 'Guardado cancelado: no se escribió nada.'
-        : 'Guardado: ${filas.length} filas'
-            '${Platform.isAndroid ? '' : ' → $ruta'}');
+        ? t('generar.guardado_cancelado')
+        : Platform.isAndroid
+            ? t('generar.guardado_filas', {'n': filas.length})
+            : t('generar.guardado_filas_ruta',
+                {'n': filas.length, 'ruta': ruta}));
   }
 
   /// The chat conversation as a row: `{"messages": [...]}`.
@@ -429,7 +455,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
   Future<void> _guardarChat() async {
     final fila = _filaChat();
     if (fila.messages.isEmpty) {
-      setState(() => _estado = 'Chat vacío: escribí al menos un mensaje');
+      setState(() => _estado = t('generar.chat_vacio'));
       return;
     }
     final texto = RepositorioDataset.textoJsonl([fila],
@@ -439,13 +465,13 @@ class GenerarPantallaState extends State<GenerarPantalla>
     try {
       if (Platform.isAndroid) {
         ruta = await FilePicker.platform.saveFile(
-          dialogTitle: 'Guardar chat JSONL como…',
+          dialogTitle: t('generar.guardar_chat_jsonl_como'),
           fileName: 'chat_sintetico.jsonl',
           bytes: Uint8List.fromList(utf8.encode(texto)),
         );
       } else {
         ruta = await FilePicker.platform.saveFile(
-          dialogTitle: 'Guardar chat JSONL como…',
+          dialogTitle: t('generar.guardar_chat_jsonl_como'),
           fileName: 'chat_sintetico.jsonl',
         );
         if (ruta != null) {
@@ -457,7 +483,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
       if (mounted) {
         setState(() {
           _guardandoChat = false;
-          _estado = 'ERROR guardando: $e';
+          _estado = t('generar.error_guardando', {'error': e});
         });
       }
       return;
@@ -466,9 +492,10 @@ class GenerarPantallaState extends State<GenerarPantalla>
     setState(() {
       _guardandoChat = false;
       _estado = ruta == null
-          ? 'Guardado cancelado: no se escribió nada.'
-          : 'Chat guardado: 1 conversación'
-              '${Platform.isAndroid ? '' : ' → $ruta'}';
+          ? t('generar.guardado_cancelado')
+          : Platform.isAndroid
+              ? t('generar.chat_guardado')
+              : t('generar.chat_guardado_ruta', {'ruta': ruta});
     });
   }
 
@@ -481,7 +508,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
     try {
       filas = await RepositorioDataset.leer(ruta);
     } catch (e) {
-      if (mounted) setState(() => _estado = 'ERROR abriendo: $e');
+      if (mounted)
+        setState(() => _estado = t('generar.error_abriendo', {'error': e}));
       return;
     }
     FilaDataset? fila;
@@ -493,8 +521,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
     }
     if (fila == null) {
       if (!mounted) return;
-      setState(() => _estado =
-          'El archivo no trae filas de chat (campo "messages"): ${filas.length} filas leídas');
+      setState(
+          () => _estado = t('generar.archivo_sin_chat', {'n': filas.length}));
       return;
     }
     for (final b in _chat) {
@@ -508,10 +536,16 @@ class GenerarPantallaState extends State<GenerarPantalla>
     }
     if (mounted) {
       final meta = RepositorioDataset.ultimosMetadatos;
-      setState(() => _estado =
-          'Chat cargado desde ${nombreBase(ruta)} (${filaChat.messages.length} mensajes). '
-              'Editá y guardá donde quieras.'
-              '${meta == null ? '' : '\n${meta.descripcion}'}');
+      setState(() => _estado = meta == null
+          ? t('generar.chat_cargado', {
+              'archivo': nombreBase(ruta),
+              'n': filaChat.messages.length,
+            })
+          : t('generar.chat_cargado_meta', {
+              'archivo': nombreBase(ruta),
+              'n': filaChat.messages.length,
+              'meta': meta.descripcion,
+            }));
     }
   }
 
@@ -566,13 +600,18 @@ class GenerarPantallaState extends State<GenerarPantalla>
   String _resumenGeneracion() {
     final origen = _nombres[_tabs.index];
     if (!_usarModelo) {
-      return '$_cantidad filas · sin API, plantillas · desde $origen';
+      return t('generar.resumen_sin_api', {'n': _cantidad, 'origen': origen});
     }
     final p = AjustesApi.instancia.perfilParaUsar;
     if (!p.valido) {
-      return '$_cantidad filas · falta configurar la API · desde $origen';
+      return t('generar.resumen_falta_api', {'n': _cantidad, 'origen': origen});
     }
-    return '$_cantidad filas · con ${p.nombre}/${p.modelo} · desde $origen';
+    return t('generar.resumen_con_modelo', {
+      'n': _cantidad,
+      'perfil': p.nombre,
+      'modelo': p.modelo,
+      'origen': origen,
+    });
   }
 
   /// «Generar ahora» genera según la pestaña activa: Chat usa los
@@ -589,9 +628,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
   /// Qué le falta a la config de API, para decirlo sin vueltas.
   String _queFaltaApi(ConfigProveedor cfg) {
     final faltan = [
-      if (cfg.baseUrl.trim().isEmpty) 'el endpoint (base URL)',
-      if (cfg.modelo.trim().isEmpty) 'el modelo (seleccionalo en Crear)',
-      if (cfg.apiKey.trim().isEmpty) 'la API key',
+      if (cfg.baseUrl.trim().isEmpty) t('generar.falta_endpoint'),
+      if (cfg.modelo.trim().isEmpty) t('generar.falta_modelo'),
+      if (cfg.apiKey.trim().isEmpty) t('generar.falta_api_key'),
     ];
     return faltan.join(', ');
   }
@@ -626,14 +665,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
     if (!cfg.valido) {
       // Switch API activo: nunca caer en silencio a plantillas.
       setState(() => _estado =
-          'Activaste «Usar modelo (API)» en Crear pero falta '
-          '${_queFaltaApi(cfg)}. Elegí el modelo en Crear o cargalo '
-          'en Ajustes. No generé con plantillas.');
+          t('generar.api_falta_en_crear', {'falta': _queFaltaApi(cfg)}));
       return;
     }
     if (!pedido.any((m) => m['role'] == 'user')) {
-      setState(() => _estado =
-          'La indicación necesita al menos un mensaje "user" con contenido');
+      setState(() => _estado = t('generar.indicacion_sin_user'));
       return;
     }
     final reglas = _lineas(_reglas.text);
@@ -653,15 +689,21 @@ class GenerarPantallaState extends State<GenerarPantalla>
     final proveedor = ProveedorOpenAI(cfg);
     setState(() {
       _enviando = true;
-      _estado = 'Generando $_cantidad con ${cfg.modelo}…';
+      _estado = t('generar.generando_cantidad_modelo',
+          {'n': _cantidad, 'modelo': cfg.modelo});
     });
     var validas = 0;
     var invalidas = 0;
     try {
       for (var i = 0; i < _cantidad; i++) {
         if (!mounted) break;
-        setState(() => _estado =
-            'Generando ${i + 1}/$_cantidad con ${cfg.modelo} · válidas $validas · descartadas $invalidas…');
+        setState(() => _estado = t('generar.generando_progreso_modelo', {
+              'actual': i + 1,
+              'total': _cantidad,
+              'modelo': cfg.modelo,
+              'validas': validas,
+              'descartadas': invalidas,
+            }));
         final vars = varsPara(i);
         final pedidoFila = [
           for (final m in pedido)
@@ -713,18 +755,29 @@ class GenerarPantallaState extends State<GenerarPantalla>
       }
       if (mounted) {
         setState(() {
-          _ultimoModo =
-              'Chat · con ${AjustesApi.instancia.perfilParaUsar.nombre}/'
-              '${cfg.modelo}';
+          _ultimoModo = t('generar.modo_chat_con_modelo', {
+            'perfil': AjustesApi.instancia.perfilParaUsar.nombre,
+            'modelo': cfg.modelo,
+          });
           _registrar(validas, _ultimoModo, descartadas: invalidas);
-          _estado = 'Agregadas $validas filas · $_ultimoModo · '
-              'total ${_generadas.length} en Vista previa'
-              '${invalidas > 0 ? ' · $invalidas descartadas por reglas' : ''}.';
+          _estado = invalidas > 0
+              ? t('generar.agregadas_chat_descartadas', {
+                  'n': validas,
+                  'modo': _ultimoModo,
+                  'total': _generadas.length,
+                  'descartadas': invalidas,
+                })
+              : t('generar.agregadas_filas', {
+                  'n': validas,
+                  'modo': _ultimoModo,
+                  'total': _generadas.length,
+                });
         });
         _tabs.animateTo(3);
       }
     } catch (e) {
-      if (mounted) setState(() => _estado = 'ERROR generando: $e');
+      if (mounted)
+        setState(() => _estado = t('generar.error_generando', {'error': e}));
     } finally {
       proveedor.cerrar();
       if (mounted) setState(() => _enviando = false);
@@ -737,13 +790,13 @@ class GenerarPantallaState extends State<GenerarPantalla>
     final actual = a.perfilParaUsar;
     final etiqueta = actual.valido
         ? '${actual.nombre} · ${actual.modelo}'
-        : 'ninguno válido, elegí uno';
+        : t('generar.modelo_ninguno_valido');
     return Align(
       alignment: Alignment.centerLeft,
       child: OutlinedButton.icon(
         onPressed: _elegirModelo,
         icon: const Icon(Icons.dns_outlined, size: 18),
-        label: Text('Modelo: $etiqueta'),
+        label: Text(t('generar.modelo_etiqueta', {'etiqueta': etiqueta})),
       ),
     );
   }
@@ -758,16 +811,14 @@ class GenerarPantallaState extends State<GenerarPantalla>
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Elegí el endpoint / modelo'),
+        title: Text(t('generar.elegir_endpoint_modelo')),
         content: SizedBox(
           width: 520,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (!hayValido)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 12),
-                child: Text(
-                    'Ningún endpoint está completo todavía. Cargá '
-                    'endpoint, modelo y API key en Ajustes.'),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(t('generar.ningun_endpoint_completo')),
               ),
             Flexible(
               child: ListView(shrinkWrap: true, children: [
@@ -780,11 +831,16 @@ class GenerarPantallaState extends State<GenerarPantalla>
                       color: p.valido ? Colors.green : Colors.orange,
                     ),
                     title: Text(p.modelo.trim().isEmpty
-                        ? '${p.nombre} · sin modelo'
+                        ? t('generar.sin_modelo', {'nombre': p.nombre})
                         : '${p.nombre} · ${p.modelo}'),
                     subtitle: Text(
                         '${Uri.tryParse(p.baseUrl)?.host ?? p.baseUrl} · '
-                        '${p.valido ? 'listo, con API key' : 'le falta ${_queFaltaApi(ConfigProveedor(baseUrl: p.baseUrl, apiKey: p.apiKeyActiva, modelo: p.modelo))}'}'),
+                        '${p.valido ? t('generar.listo_con_api_key') : t('generar.le_falta', {
+                                'falta': _queFaltaApi(ConfigProveedor(
+                                    baseUrl: p.baseUrl,
+                                    apiKey: p.apiKeyActiva,
+                                    modelo: p.modelo))
+                              })}'),
                     trailing: p.id == activoId
                         ? const Icon(Icons.radio_button_checked)
                         : const Icon(Icons.radio_button_unchecked),
@@ -795,12 +851,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
                         await a.guardar();
                       } catch (_) {}
                       if (mounted) {
-                        setState(() => _estado =
-                            'Modelo activo: ${p.nombre} / ${p.modelo}');
+                        setState(() => _estado = t('generar.modelo_activo',
+                            {'nombre': p.nombre, 'modelo': p.modelo}));
                         mensajero.showSnackBar(
                           SnackBar(
-                              content: Text(
-                                  'Modelo activo: ${p.nombre} / ${p.modelo}')),
+                              content: Text(t('generar.modelo_activo',
+                                  {'nombre': p.nombre, 'modelo': p.modelo}))),
                         );
                       }
                       if (context.mounted) Navigator.of(context).pop();
@@ -816,11 +872,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
               Navigator.of(context).pop();
               widget.onIrAAjustes?.call();
             },
-            child: const Text('Ir a Ajustes'),
+            child: Text(t('generar.ir_a_ajustes')),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancelar'),
+            child: Text(t('comun.cancelar')),
           ),
         ],
       ),
@@ -858,25 +914,22 @@ class GenerarPantallaState extends State<GenerarPantalla>
 
   List<Widget> _chatColumnaBloques(bool bloqueado) => [
         Row(children: [
-          const Flexible(
-            child: Text('Cadena de diálogo por bloques',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+          Flexible(
+            child: Text(t('generar.cadena_dialogo'),
+                style:
+                    const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
           ),
           const SizedBox(width: 6),
           Tooltip(
-            message: 'Cada bloque se guarda como un mensaje '
-                '{"role": ..., "content": ...} de la conversación.',
+            message: t('generar.cadena_dialogo_tooltip'),
             child: Icon(Icons.info_outline_rounded,
                 size: 18,
                 color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ]),
         const SizedBox(height: 6),
-        const Text(
-            'Define la conversación encadenada por bloques. Cada bloque '
-            'representa un mensaje con rol y contenido. Usa {variables} '
-            'para parametrizar. Reordena con las flechas de cada bloque.',
-            style: TextStyle(fontSize: 13)),
+        Text(t('generar.cadena_dialogo_descripcion'),
+            style: const TextStyle(fontSize: 13)),
         const SizedBox(height: 12),
         for (var i = 0; i < _chat.length; i++) _chatBloqueCard(i, bloqueado),
         const SizedBox(height: 8),
@@ -896,7 +949,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
                 Icon(Icons.add_rounded,
                     color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 6),
-                Text('Agregar bloque',
+                Text(t('generar.agregar_bloque'),
                     style: TextStyle(
                         color: Theme.of(context).colorScheme.primary,
                         fontWeight: FontWeight.bold)),
@@ -905,13 +958,13 @@ class GenerarPantallaState extends State<GenerarPantalla>
           ),
         ),
         const SizedBox(height: 6),
-        const Center(
-          child: Text('Soporta: system · user · assistant · tool',
-              style: TextStyle(fontSize: 11)),
+        Center(
+          child: Text(t('generar.soporta_roles'),
+              style: const TextStyle(fontSize: 11)),
         ),
         const Divider(height: 24),
         ExpansionTile(
-          title: const Text('Modelo e instrucciones'),
+          title: Text(t('generar.modelo_e_instrucciones')),
           tilePadding: EdgeInsets.zero,
           children: _chatControles(bloqueado),
         ),
@@ -943,7 +996,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
             ),
             const SizedBox(width: 6),
             PopupMenuButton<String>(
-              tooltip: 'Rol',
+              tooltip: t('generar.rol'),
               enabled: !bloqueado,
               onSelected: (v) => setState(() => b.role = v),
               itemBuilder: (_) => [
@@ -968,7 +1021,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: Text('Bloque ${i + 1}',
+              child: Text(t('generar.bloque_n', {'n': i + 1}),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -976,25 +1029,25 @@ class GenerarPantallaState extends State<GenerarPantalla>
                       color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ),
             _botonBloque(
-              tooltip: 'Subir',
+              tooltip: t('generar.subir'),
               icon: Icons.arrow_upward_rounded,
               onPressed: bloqueado || i == 0 ? null : () => _moverBloque(i, -1),
             ),
             _botonBloque(
-              tooltip: 'Bajar',
+              tooltip: t('generar.bajar'),
               icon: Icons.arrow_downward_rounded,
               onPressed: bloqueado || i == _chat.length - 1
                   ? null
                   : () => _moverBloque(i, 1),
             ),
             _botonBloque(
-              tooltip: 'Duplicar',
+              tooltip: t('generar.duplicar'),
               icon: Icons.copy_rounded,
               color: const Color(0xFFE57373),
               onPressed: bloqueado ? null : () => _duplicarBloque(i),
             ),
             _botonBloque(
-              tooltip: 'Quitar',
+              tooltip: t('comun.quitar'),
               icon: Icons.delete_outline_rounded,
               color: const Color(0xFFE57373),
               onPressed: bloqueado || _chat.length <= 1
@@ -1013,9 +1066,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
             onChanged: (_) => setState(() {}),
             minLines: 1,
             maxLines: 6,
-            decoration: const InputDecoration(
-                labelText: 'Contenido (con {variables})',
-                border: OutlineInputBorder(),
+            decoration: InputDecoration(
+                labelText: t('generar.contenido_variables'),
+                border: const OutlineInputBorder(),
                 isDense: true),
           ),
           const SizedBox(height: 2),
@@ -1031,9 +1084,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
               if (vars.isEmpty) return const SizedBox.shrink();
               return Chip(
                 label: Text(
-                    '+${vars.length} variable${vars.length > 1 ? 's' : ''} '
-                    'detectada${vars.length > 1 ? 's' : ''}: '
-                    '${vars.join(' ')}',
+                    t(
+                        vars.length > 1
+                            ? 'generar.variables_detectadas'
+                            : 'generar.variable_detectada',
+                        {'n': vars.length, 'variables': vars.join(' ')}),
                     style: const TextStyle(
                         fontSize: 11, color: Color(0xFF9DB8FF))),
                 backgroundColor: const Color(0xFF1D2A4D),
@@ -1045,7 +1100,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
             TextButton.icon(
               onPressed: bloqueado ? null : () => _agregarVariable(b),
               icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('Agregar variable'),
+              label: Text(t('generar.agregar_variable')),
               style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
             ),
           ]),
@@ -1097,16 +1152,13 @@ class GenerarPantallaState extends State<GenerarPantalla>
 
   List<Widget> _chatControles(bool bloqueado) {
     return [
-      Text('Cantidad, API y modelo se eligen en Crear (global): '
-          '${_resumenGeneracion()}'),
+      Text(t(
+          'generar.cantidad_api_en_crear', {'resumen': _resumenGeneracion()})),
       const SizedBox(height: 8),
-      _campo('Instrucciones propias (tono, calma, modo…)', _promptPropio,
+      _campo(t('generar.instrucciones_propias'), _promptPropio,
           minLineas: 2, maxLineas: null),
-      _campo('Reglas que debe cumplir cada respuesta (una por línea)', _reglas,
-          minLineas: 2,
-          maxLineas: null,
-          ayuda:
-              'contiene: … · no contiene: … · empieza: … · min: N · max: N · regex: …'),
+      _campo(t('generar.reglas_respuesta'), _reglas,
+          minLineas: 2, maxLineas: null, ayuda: t('generar.reglas_ayuda')),
       if (_enviando) ...[
         const SizedBox(height: 8),
         const LinearProgressIndicator(),
@@ -1116,17 +1168,18 @@ class GenerarPantallaState extends State<GenerarPantalla>
         FilledButton.icon(
           onPressed: bloqueado ? null : _generarConIa,
           icon: const Icon(Icons.auto_awesome_rounded),
-          label: Text(_enviando ? 'Generando…' : 'Generar ahora'),
+          label: Text(
+              _enviando ? t('generar.generando') : t('generar.generar_ahora')),
         ),
         OutlinedButton.icon(
           onPressed: bloqueado ? null : _guardarChat,
           icon: const Icon(Icons.save_alt_rounded),
-          label: const Text('Guardar…'),
+          label: Text(t('comun.guardar_con_puntos')),
         ),
         OutlinedButton.icon(
           onPressed: bloqueado ? null : _abrirChat,
           icon: const Icon(Icons.folder_open_rounded),
-          label: const Text('Abrir…'),
+          label: Text(t('comun.abrir_con_puntos')),
         ),
       ]),
     ];
@@ -1152,13 +1205,14 @@ class GenerarPantallaState extends State<GenerarPantalla>
         );
     return [
       Row(children: [
-        const Expanded(
+        Expanded(
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text('JSON encadenado resultante',
+            child: Text(t('generar.json_encadenado_resultante'),
                 maxLines: 1,
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           ),
         ),
         Chip(
@@ -1166,17 +1220,18 @@ class GenerarPantallaState extends State<GenerarPantalla>
               valido ? Icons.check_circle_rounded : Icons.error_rounded,
               size: 16,
               color: valido ? verde : Colors.red),
-          label: Text(valido ? 'JSON válido' : 'JSON inválido',
+          label: Text(
+              valido ? t('generar.json_valido') : t('generar.json_invalido'),
               style: TextStyle(color: valido ? verde : Colors.red)),
           backgroundColor: Colors.transparent,
           side: BorderSide.none,
           visualDensity: VisualDensity.compact,
         ),
         const SizedBox(width: 4),
-        const Chip(
-          label: Text('En vivo',
-              style: TextStyle(color: Colors.white, fontSize: 12)),
-          backgroundColor: Color(0xFF2E7D4F),
+        Chip(
+          label: Text(t('generar.en_vivo'),
+              style: const TextStyle(color: Colors.white, fontSize: 12)),
+          backgroundColor: const Color(0xFF2E7D4F),
           side: BorderSide.none,
           visualDensity: VisualDensity.compact,
         ),
@@ -1202,14 +1257,21 @@ class GenerarPantallaState extends State<GenerarPantalla>
             child: Row(children: [
               Expanded(
                   child: columna(
-                      'Validación:', valido ? 'Correcta' : 'Con errores',
+                      t('generar.validacion'),
+                      valido
+                          ? t('generar.validacion_correcta')
+                          : t('generar.validacion_con_errores'),
                       color: valido ? verde : Colors.red)),
               const VerticalDivider(width: 24),
               Expanded(
                   child: columna(
-                      'Mensajes', '$mensajes mensajes · ~$tokens tokens')),
+                      t('generar.mensajes'),
+                      t('generar.mensajes_tokens',
+                          {'n': mensajes, 'tokens': tokens}))),
               const VerticalDivider(width: 24),
-              Expanded(child: columna('Formato:', 'JSON · UTF-8')),
+              Expanded(
+                  child: columna(
+                      t('generar.formato'), t('generar.formato_json_utf8'))),
             ]),
           ),
         ),
@@ -1220,7 +1282,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
           child: OutlinedButton.icon(
             onPressed: () => _copiarJson(texto),
             icon: const Icon(Icons.copy_rounded),
-            label: const Text('Copiar JSON'),
+            label: Text(t('generar.copiar_json')),
             style: OutlinedButton.styleFrom(
               minimumSize: const Size.fromHeight(48),
               shape: RoundedRectangleBorder(
@@ -1233,7 +1295,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
           child: FilledButton.icon(
             onPressed: bloqueado ? null : _descargarChatJson,
             icon: const Icon(Icons.download_rounded),
-            label: const Text('Descargar .json'),
+            label: Text(t('generar.descargar_json')),
             style: FilledButton.styleFrom(
               minimumSize: const Size.fromHeight(48),
               shape: RoundedRectangleBorder(
@@ -1247,13 +1309,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
         Expanded(
           child: Text(
               _vistaVariables
-                  ? 'Vista previa con la primera premisa/personaje/lugar '
-                      'de Crear · Modo: Chat'
-                  : 'Sin guardar solo: usá Guardar… · Modo: Chat',
+                  ? t('generar.vista_variables_nota')
+                  : t('generar.sin_guardar_nota'),
               style: const TextStyle(fontSize: 12)),
         ),
-        const Text('Vista previa de variables',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        Text(t('generar.vista_previa_variables'),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
         Switch(
           value: _vistaVariables,
           onChanged: (v) => setState(() => _vistaVariables = v),
@@ -1326,34 +1387,36 @@ class GenerarPantallaState extends State<GenerarPantalla>
 
   Future<void> _copiarJson(String texto) async {
     await Clipboard.setData(ClipboardData(text: texto));
-    if (mounted) setState(() => _estado = 'JSON copiado');
+    if (mounted) setState(() => _estado = t('generar.json_copiado'));
   }
 
   Future<void> _descargarChatJson() async {
     final fila = _filaChat();
     if (fila.messages.isEmpty) {
-      setState(() => _estado = 'Chat vacío: escribí al menos un mensaje');
+      setState(() => _estado = t('generar.chat_vacio'));
       return;
     }
     final texto = const JsonEncoder.withIndent('  ').convert(fila.toJson());
     String? ruta;
     if (Platform.isAndroid) {
       ruta = await FilePicker.platform.saveFile(
-        dialogTitle: 'Guardar JSON como…',
+        dialogTitle: t('generar.guardar_json_como'),
         fileName: 'chat.json',
         bytes: Uint8List.fromList(utf8.encode(texto)),
       );
     } else {
       ruta = await FilePicker.platform.saveFile(
-        dialogTitle: 'Guardar JSON como…',
+        dialogTitle: t('generar.guardar_json_como'),
         fileName: 'chat.json',
       );
       if (ruta != null) await File(ruta).writeAsString(texto);
     }
     if (!mounted) return;
     setState(() => _estado = ruta == null
-        ? 'Guardado cancelado: no se escribió nada.'
-        : 'JSON guardado${Platform.isAndroid ? '' : ' → $ruta'}');
+        ? t('generar.guardado_cancelado')
+        : Platform.isAndroid
+            ? t('generar.json_guardado')
+            : t('generar.json_guardado_ruta', {'ruta': ruta}));
   }
 
   void _moverBloque(int i, int delta) {
@@ -1410,10 +1473,13 @@ class GenerarPantallaState extends State<GenerarPantalla>
     }
     setState(() {
       _generadas = [..._generadas, ...out];
-      _ultimoModo = 'Chat · sin API, plantillas';
+      _ultimoModo = t('generar.modo_chat_sin_api');
       _registrar(out.length, _ultimoModo);
-      _estado = 'Agregadas ${out.length} filas · $_ultimoModo · '
-          'total ${_generadas.length} en Vista previa.';
+      _estado = t('generar.agregadas_filas', {
+        'n': out.length,
+        'modo': _ultimoModo,
+        'total': _generadas.length,
+      });
     });
     _tabs.animateTo(3);
   }
@@ -1469,13 +1535,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(
             _usarModelo
-                ? 'Pedido exacto que se enviará al modelo (primera fila)'
-                : 'Pedido exacto si prendés la API (primera fila)',
+                ? t('generar.pedido_exacto_api')
+                : t('generar.pedido_exacto_sin_api'),
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
         const SizedBox(height: 4),
-        Text(
-            'Sale de tu instrucción+entrada de arriba; cada fila rota '
-            'premisa/personaje/lugar. La salida responde a esto.',
+        Text(t('generar.pedido_descripcion'),
             style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
         const SizedBox(height: 8),
         SelectableText(pedido,
@@ -1497,25 +1561,25 @@ class GenerarPantallaState extends State<GenerarPantalla>
       ),
       child: ListView(padding: const EdgeInsets.all(16), children: [
         Row(children: [
-          const Flexible(
-            child: Text('Crear datos sintéticos',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+          Flexible(
+            child: Text(t('generar.crear_titulo'),
+                style:
+                    const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
           ),
           const SizedBox(width: 6),
           Tooltip(
-            message: 'Combiná tus listas con plantillas o pasá todo por '
-                'el modelo de Ajustes; se genera en memoria.',
+            message: t('generar.crear_tooltip'),
             child: Icon(Icons.info_outline_rounded,
                 size: 18, color: cs.onSurfaceVariant),
           ),
         ]),
         const SizedBox(height: 6),
-        const Text(
-            'Cantidad, modo y tus datos para combinar, todo en un panel.',
-            style: TextStyle(fontSize: 13)),
+        Text(t('generar.crear_subtitulo'),
+            style: const TextStyle(fontSize: 13)),
         const SizedBox(height: 14),
         Row(children: [
-          const Text('Cantidad', style: TextStyle(fontWeight: FontWeight.w600)),
+          Text(t('generar.cantidad'),
+              style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(width: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
@@ -1523,7 +1587,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
               color: const Color(0xFF2F6BFF),
               borderRadius: BorderRadius.circular(999),
             ),
-            child: Text('$_cantidad filas',
+            child: Text(t('generar.filas_n', {'n': _cantidad}),
                 style: const TextStyle(
                     color: Colors.white,
                     fontSize: 12,
@@ -1543,10 +1607,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
           contentPadding: EdgeInsets.zero,
           value: _usarModelo,
           onChanged: _corriendo ? null : (v) => setState(() => _usarModelo = v),
-          title: const Text('Usar modelo (API)'),
-          subtitle: const Text(
-              'Global: vale para todas las pestañas. Apagado: '
-              'genera con plantillas, sin API'),
+          title: Text(t('generar.usar_modelo')),
+          subtitle: Text(t('generar.usar_modelo_descripcion')),
         ),
         _botonModelo(),
         const SizedBox(height: 8),
@@ -1554,34 +1616,32 @@ class GenerarPantallaState extends State<GenerarPantalla>
           contentPadding: EdgeInsets.zero,
           value: _parseoJson,
           onChanged: _corriendo ? null : (v) => setState(() => _parseoJson = v),
-          title: const Text('Parseo JSON: entrada → flujo'),
-          subtitle: const Text(
-              'Un bloque con las variables (JSON) y otro con el JSON de salida por fila'),
+          title: Text(t('generar.parseo_json_titulo')),
+          subtitle: Text(t('generar.parseo_json_descripcion')),
         ),
         if (_parseoJson) ...[
           const Divider(height: 24),
-          const Text('Entrada → flujo (JSON)',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          Text(t('generar.entrada_flujo_titulo'),
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          _campo('Entrada (objeto JSON de variables)', _entradaJson,
+          _campo(t('generar.entrada_variables'), _entradaJson,
               minLineas: 5,
               maxLineas: null,
               mono: true,
-              ayuda: 'Claves = variables {clave} para el flujo y el prompt'),
-          _campo('Flujo (JSON por fila)', _flujoJson,
+              ayuda: t('generar.entrada_variables_ayuda')),
+          _campo(t('generar.flujo_campo'), _flujoJson,
               minLineas: 6,
               maxLineas: null,
               mono: true,
-              ayuda:
-                  'instruction/input/output con {variables}; campos extra se conservan'),
+              ayuda: t('generar.flujo_ayuda')),
           const Divider(height: 24),
-          const Text('Cadena de diálogo por bloques',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          Text(t('generar.cadena_dialogo'),
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
-          const Text(
-              'Cada cuadro es un mensaje role/content. Sumá bloques con + '
-              'y el JSON queda encadenado completo abajo.',
-              style: TextStyle(fontSize: 12)),
+          Text(t('generar.cadena_crear_descripcion'),
+              style: const TextStyle(fontSize: 12)),
           const SizedBox(height: 8),
           for (var i = 0; i < _bloques.length; i++) ...[
             Row(children: [
@@ -1607,14 +1667,14 @@ class GenerarPantallaState extends State<GenerarPantalla>
                   controller: _bloques[i].texto,
                   enabled: !_corriendo,
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                      labelText: 'contenido (con {variables})',
-                      border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                      labelText: t('generar.contenido_variables_minuscula'),
+                      border: const OutlineInputBorder(),
                       isDense: true),
                 ),
               ),
               IconButton(
-                tooltip: 'Quitar bloque',
+                tooltip: t('generar.quitar_bloque'),
                 icon: const Icon(Icons.delete_outline_rounded, size: 20),
                 onPressed: _bloques.length <= 1
                     ? null
@@ -1634,11 +1694,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
                 : () => setState(() =>
                     _bloques.add(_BloqueDialogo('assistant', '{salida}'))),
             icon: const Icon(Icons.add_rounded),
-            label: const Text('Agregar bloque (+)'),
+            label: Text(t('generar.agregar_bloque_mas')),
           ),
           const SizedBox(height: 8),
-          const Text('JSON encadenado correcto:',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          Text(t('generar.json_encadenado_correcto'),
+              style:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Container(
             width: double.infinity,
@@ -1654,37 +1715,46 @@ class GenerarPantallaState extends State<GenerarPantalla>
           FilledButton.tonalIcon(
             onPressed: _corriendo ? null : _usarCadenaComoFlujo,
             icon: const Icon(Icons.link_rounded),
-            label: const Text('Usar cadena como flujo'),
+            label: Text(t('generar.usar_cadena_como_flujo')),
           ),
           const SizedBox(height: 8),
           FilledButton.icon(
             onPressed: _corriendo ? null : _generar,
             icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Generar desde flujo JSON'),
+            label: Text(t('generar.generar_desde_flujo')),
           ),
           const SizedBox(height: 8),
         ],
         if (!_parseoJson) ...[
           const Divider(height: 24),
-          const Text('Tus datos para combinar (una por línea)',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          Text(t('generar.tus_datos'),
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          _campo('Premisas', _premisas,
-              minLineas: 3, maxLineas: null, ayuda: 'Vacío = ejemplos'),
-          _campo('Personajes', _personajes,
-              minLineas: 3, maxLineas: null, ayuda: 'Vacío = ejemplos'),
-          _campo('Lugares', _lugares,
-              minLineas: 3, maxLineas: null, ayuda: 'Vacío = ejemplos'),
+          _campo(t('generar.premisas'), _premisas,
+              minLineas: 3,
+              maxLineas: null,
+              ayuda: t('generar.vacio_ejemplos')),
+          _campo(t('generar.personajes'), _personajes,
+              minLineas: 3,
+              maxLineas: null,
+              ayuda: t('generar.vacio_ejemplos')),
+          _campo(t('generar.lugares'), _lugares,
+              minLineas: 3,
+              maxLineas: null,
+              ayuda: t('generar.vacio_ejemplos')),
           const Divider(height: 24),
-          const Text('Tu parseo (plantillas)',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          Text(t('generar.tu_parseo'),
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
-          const Text('Variables: {premisa} {personaje} {lugar} {largas} {i}',
-              style: TextStyle(fontSize: 12)),
+          Text(t('generar.variables_lista'),
+              style: const TextStyle(fontSize: 12)),
           const SizedBox(height: 8),
-          _campo('Instrucción (instruction)', _instruccion, maxLineas: 3),
-          _campo('Entrada (input)', _entrada, maxLineas: 3),
-          if (!_usarModelo) _campo('Salida (output)', _salida, maxLineas: 4),
+          _campo(t('generar.instruccion_campo'), _instruccion, maxLineas: 3),
+          _campo(t('generar.entrada_campo'), _entrada, maxLineas: 3),
+          if (!_usarModelo)
+            _campo(t('generar.salida_campo'), _salida, maxLineas: 4),
           _vistaPedido(),
         ],
         const SizedBox(height: 8),
@@ -1692,12 +1762,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
           FilledButton.icon(
             onPressed: _corriendo ? null : _generar,
             icon: const Icon(Icons.auto_stories_rounded),
-            label: const Text('Generar en memoria'),
+            label: Text(t('generar.generar_en_memoria')),
           ),
           OutlinedButton.icon(
             onPressed: (_corriendo || _generadas.isEmpty) ? null : _guardarComo,
             icon: const Icon(Icons.save_alt_rounded),
-            label: const Text('Guardar en disco…'),
+            label: Text(t('generar.guardar_en_disco')),
           ),
         ]),
       ]),
@@ -1752,12 +1822,15 @@ class GenerarPantallaState extends State<GenerarPantalla>
             Text(e.descripcion, style: const TextStyle(fontSize: 12.5)),
             const SizedBox(height: 10),
             Wrap(spacing: 6, runSpacing: 6, children: [
-              conteo('${e.premisas.length} premisas'),
-              conteo('${e.personajes.length} personajes'),
-              conteo('${e.lugares.length} lugares'),
+              conteo(t('generar.conteo_premisas', {'n': e.premisas.length})),
+              conteo(
+                  t('generar.conteo_personajes', {'n': e.personajes.length})),
+              conteo(t('generar.conteo_lugares', {'n': e.lugares.length})),
             ]),
             const SizedBox(height: 10),
-            Text('Ej.: ${e.premisas.take(2).join(' · ')}',
+            Text(
+                t('generar.ejemplo_prefijo',
+                    {'ejemplos': e.premisas.take(2).join(' · ')}),
                 style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis),
@@ -1770,7 +1843,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
                     foregroundColor: Colors.white),
                 onPressed: _corriendo ? null : () => _usarEjemplo(e),
                 icon: const Icon(Icons.lightbulb_outline_rounded, size: 18),
-                label: const Text('Usar este ejemplo'),
+                label: Text(t('generar.usar_este_ejemplo')),
               ),
             ),
           ]),
@@ -1790,23 +1863,21 @@ class GenerarPantallaState extends State<GenerarPantalla>
         final tarjetas = [for (final e in ejemplosGeneracion) tarjeta(e)];
         return ListView(padding: const EdgeInsets.all(16), children: [
           Row(children: [
-            const Flexible(
-              child: Text('Ejemplos para empezar',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            Flexible(
+              child: Text(t('generar.ejemplos_titulo'),
+                  style: const TextStyle(
+                      fontSize: 24, fontWeight: FontWeight.bold)),
             ),
             const SizedBox(width: 6),
             Tooltip(
-              message: 'Cada preset carga premisas, personajes, lugares, '
-                  'plantillas y prompt en la pestaña Crear.',
+              message: t('generar.ejemplos_tooltip'),
               child: Icon(Icons.info_outline_rounded,
                   size: 18, color: cs.onSurfaceVariant),
             ),
           ]),
           const SizedBox(height: 6),
-          const Text(
-              'Presets especializados: tocá uno y se carga en Crear, '
-              'listo para editar a tu gusto.',
-              style: TextStyle(fontSize: 13)),
+          Text(t('generar.ejemplos_subtitulo'),
+              style: const TextStyle(fontSize: 13)),
           const SizedBox(height: 14),
           if (dosColumnas)
             for (var i = 0; i < tarjetas.length; i += 2) ...[
@@ -1836,7 +1907,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
       } else if (_editando != null && _editando! > i) {
         _editando = _editando! - 1;
       }
-      _estado = 'Quitada 1 fila · quedan ${_generadas.length}';
+      _estado = t('generar.quitada_fila', {'n': _generadas.length});
     });
   }
 
@@ -1885,7 +1956,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
     setState(() {
       _generadas = [..._generadas]..[i] = editada;
       _editando = null;
-      _estado = 'Fila ${i + 1} editada';
+      _estado = t('generar.fila_editada', {'n': i + 1});
     });
   }
 
@@ -1902,8 +1973,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
         border: Border.all(color: cs.outlineVariant),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Registro de generación',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        Text(t('generar.registro_titulo'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
         for (final linea in _registroGeneracion)
           Text(linea, style: const TextStyle(fontSize: 13)),
@@ -1920,12 +1991,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(children: [
-              const Text('Vista previa',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+              Text(t('generar.tab_vista_previa'),
+                  style: const TextStyle(
+                      fontSize: 24, fontWeight: FontWeight.bold)),
               const SizedBox(width: 6),
               Tooltip(
-                message: 'Lo generado vive en memoria hasta que lo '
-                    'guardes en disco; nada se guarda solo.',
+                message: t('generar.vista_tooltip'),
                 child: Icon(Icons.info_outline_rounded,
                     size: 18, color: cs.onSurfaceVariant),
               ),
@@ -1937,7 +2008,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
                   color: const Color(0xFF2F6BFF),
                   borderRadius: BorderRadius.circular(999),
                 ),
-                child: Text('${_generadas.length} filas',
+                child: Text(t('generar.filas_n', {'n': _generadas.length}),
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
@@ -1947,9 +2018,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
             const SizedBox(height: 6),
             Text(
                 _ultimoModo.isEmpty
-                    ? 'Revisá y editá lo generado antes de guardarlo en disco.'
-                    : '${_generadas.length} filas · salieron de $_ultimoModo. '
-                        'Revisá y editá antes de guardar en disco.',
+                    ? t('generar.vista_subtitulo')
+                    : t('generar.vista_subtitulo_modo', {
+                        'n': _generadas.length,
+                        'modo': _ultimoModo,
+                      }),
                 style: const TextStyle(fontSize: 13)),
           ],
         );
@@ -1969,11 +2042,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
         const SizedBox(height: 48),
         Icon(Icons.visibility_outlined, size: 44, color: cs.onSurfaceVariant),
         const SizedBox(height: 12),
-        const Text('Todavía nada generado.',
+        Text(t('generar.todavia_nada'),
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        Text('Usá la pestaña Chat o Crear y tocá Generar ahora.',
+        Text(t('generar.usa_pestana_generar'),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
       ]);
@@ -1989,16 +2062,16 @@ class GenerarPantallaState extends State<GenerarPantalla>
               foregroundColor: Colors.white),
           onPressed: _guardarComo,
           icon: const Icon(Icons.save_alt_rounded),
-          label: const Text('Guardar en disco…'),
+          label: Text(t('generar.guardar_en_disco')),
         ),
         OutlinedButton.icon(
           onPressed: () => setState(() {
             _generadas = const [];
             _editando = null;
-            _estado = 'Vista vacía';
+            _estado = t('generar.vista_vacia');
           }),
           icon: const Icon(Icons.clear_all_rounded),
-          label: const Text('Quitar todas'),
+          label: Text(t('generar.quitar_todas')),
         ),
       ]),
       const SizedBox(height: 12),
@@ -2013,8 +2086,13 @@ class GenerarPantallaState extends State<GenerarPantalla>
                   : null,
               title: Text(
                   _generadas[i].isChat
-                      ? '${_generadas[i].messages.length} mensajes · '
-                          '${_generadas[i].messages.map((m) => m['role']).join(' → ')}'
+                      ? t('generar.mensajes_roles', {
+                          'n': _generadas[i].messages.length,
+                          'roles': _generadas[i]
+                              .messages
+                              .map((m) => m['role'])
+                              .join(' → '),
+                        })
                       : _generadas[i].instruccion,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis),
@@ -2026,12 +2104,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
                   overflow: TextOverflow.ellipsis),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(
-                  tooltip: 'Editar',
+                  tooltip: t('comun.editar'),
                   icon: const Icon(Icons.edit_rounded, size: 18),
                   onPressed: () => _editarGenerada(i),
                 ),
                 IconButton(
-                  tooltip: 'Quitar',
+                  tooltip: t('comun.quitar'),
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
                   onPressed: () => _quitarGenerada(i),
                 ),
@@ -2047,8 +2125,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
                     maxLines: 10,
                     decoration: InputDecoration(
                         labelText: _generadas[i].isChat
-                            ? 'respuesta del assistant'
-                            : 'salida',
+                            ? t('generar.respuesta_assistant')
+                            : t('generar.salida_minuscula'),
                         border: const OutlineInputBorder(),
                         isDense: true),
                   ),
@@ -2057,12 +2135,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
                     FilledButton.tonalIcon(
                       onPressed: () => _aplicarEdicion(i),
                       icon: const Icon(Icons.check_rounded),
-                      label: const Text('Aplicar'),
+                      label: Text(t('comun.aplicar')),
                     ),
                     const SizedBox(width: 8),
                     TextButton(
                       onPressed: () => setState(() => _editando = null),
-                      child: const Text('Cancelar'),
+                      child: Text(t('comun.cancelar')),
                     ),
                   ]),
                 ]),
@@ -2074,7 +2152,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
     ]);
   }
 
-  static const _nombres = ['Crear', 'Chat', 'Ejemplos', 'Vista previa'];
+  List<String> get _nombres => [
+        t('generar.tab_crear'),
+        t('generar.tab_chat'),
+        t('generar.tab_ejemplos'),
+        t('generar.tab_vista_previa'),
+      ];
 
   /// Barra superior de Generar (solo esta sección): LLMLab, pestañas
   /// Crear/Chat/Ejemplos/Vista previa y Exportar/Guardar/Generar ahora.
@@ -2082,7 +2165,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
     final bloqueado = _guardandoChat || _enviando || _corriendo;
     final compacto = MediaQuery.sizeOf(context).width < 1120;
     return BarraSuperiorSeccion(
-      seccion: 'Generar',
+      seccion: t('generar.titulo_seccion'),
       pestanas: [
         for (var i = 0; i < _nombres.length; i++)
           (_nombres[i], _tabs.index == i, () => _tabs.animateTo(i)),
@@ -2090,7 +2173,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
       acciones: [
         if (compacto)
           IconButton.outlined(
-            tooltip: 'Exportar',
+            tooltip: t('comun.exportar'),
             onPressed: bloqueado ? null : _descargarChatJson,
             icon: const Icon(Icons.download_rounded, size: 17),
           )
@@ -2098,12 +2181,12 @@ class GenerarPantallaState extends State<GenerarPantalla>
           OutlinedButton.icon(
             onPressed: bloqueado ? null : _descargarChatJson,
             icon: const Icon(Icons.download_rounded, size: 17),
-            label: const Text('Exportar'),
+            label: Text(t('comun.exportar')),
           ),
         const SizedBox(width: 8),
         if (compacto)
           IconButton.outlined(
-            tooltip: 'Guardar',
+            tooltip: t('comun.guardar'),
             onPressed: bloqueado ? null : _guardarChat,
             icon: const Icon(Icons.save_rounded, size: 17),
           )
@@ -2111,7 +2194,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
           OutlinedButton.icon(
             onPressed: bloqueado ? null : _guardarChat,
             icon: const Icon(Icons.save_rounded, size: 17),
-            label: const Text('Guardar'),
+            label: Text(t('comun.guardar')),
           ),
         const SizedBox(width: 10),
         FilledButton.icon(
@@ -2120,8 +2203,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
               foregroundColor: Colors.white),
           onPressed: bloqueado ? null : _generarSegunPestana,
           icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-          label: Text(
-              (_enviando || _corriendo) ? 'Generando…' : 'Generar ahora'),
+          label: Text((_enviando || _corriendo)
+              ? t('generar.generando')
+              : t('generar.generar_ahora')),
         ),
       ],
     );
@@ -2137,9 +2221,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
             child: encabezado(context)),
       SizedBox(
         height: 4,
-        child: (_corriendo || _enviando)
-            ? const LinearProgressIndicator()
-            : null,
+        child:
+            (_corriendo || _enviando) ? const LinearProgressIndicator() : null,
       ),
       Expanded(
         child: TabBarView(
@@ -2154,7 +2237,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
         ),
         child: Row(children: [
           Expanded(
-              child: Text(_estado,
+              child: Text(_estado ?? t('generar.estado_inicial'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant))),

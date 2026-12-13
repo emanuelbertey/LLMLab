@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../app/i18n.dart';
+
 /// Candado con PIN, SOLO en memoria RAM.
 ///
 /// No es la pass de cifrado de tareas ni se pide al entrar a ninguna
@@ -54,11 +56,7 @@ Future<String?> pedirPin(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'El PIN vive solo en memoria RAM mientras la app está '
-            'abierta. No se guarda en disco.',
-            style: TextStyle(fontSize: 12),
-          ),
+          Text(t('colab.pin_ram'), style: const TextStyle(fontSize: 12)),
           const SizedBox(height: 12),
           TextField(
             controller: ctrl,
@@ -74,7 +72,7 @@ Future<String?> pedirPin(
       actions: [
         TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar')),
+            child: Text(t('comun.cancelar'))),
         FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(accion)),
@@ -97,32 +95,30 @@ Future<bool> alternarCandado(
   final c = candado ?? CandadoPin.instancia;
   if (!c.bloqueado) {
     final pin = await pedirPin(context,
-        titulo: 'Activar candado', accion: 'Bloquear');
+        titulo: t('colab.candado_activar'), accion: t('colab.candado_bloquear'));
     if (pin == null || !context.mounted) return false;
     if (!c.activar(pin)) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('PIN vacío: no se bloqueó nada')),
+        SnackBar(content: Text(t('colab.pin_vacio'))),
       );
       return false;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-          content: Text(
-              'Candado activado: no se puede editar, borrar ni cancelar')),
+      SnackBar(content: Text(t('colab.candado_activado_aviso'))),
     );
     return true;
   }
   final pin = await pedirPin(context,
-      titulo: 'Desactivar candado', accion: 'Desbloquear');
+      titulo: t('colab.candado_desactivar'), accion: t('colab.candado_desbloquear'));
   if (pin == null || !context.mounted) return false;
   if (!c.desbloquear(pin)) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('PIN incorrecto: sigue bloqueado')),
+      SnackBar(content: Text(t('colab.pin_incorrecto'))),
     );
     return false;
   }
   ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('Candado desactivado')),
+    SnackBar(content: Text(t('colab.candado_desactivado'))),
   );
   return true;
 }
@@ -137,8 +133,8 @@ class BotonCandado extends StatelessWidget {
     final bloqueado = CandadoPin.instancia.bloqueado;
     return IconButton(
       tooltip: bloqueado
-          ? 'Candado activado: tocá para desbloquear con PIN'
-          : 'Activar candado con PIN (solo RAM)',
+          ? t('colab.candado_tooltip_bloqueado')
+          : t('colab.candado_tooltip_abierto'),
       onPressed: () async {
         if (await alternarCandado(context)) onCambio();
       },
@@ -162,16 +158,13 @@ class AvisoCandado extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       color: Colors.amber.shade900.withValues(alpha: .35),
-      child: const Row(
+      child: Row(
         children: [
-          Icon(Icons.lock, size: 16, color: Colors.amberAccent),
-          SizedBox(width: 8),
+          const Icon(Icons.lock, size: 16, color: Colors.amberAccent),
+          const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              'Candado activado: no se puede editar, borrar ni cancelar. '
-              'Tocá el candado e ingresá el PIN para desbloquear.',
-              style: TextStyle(fontSize: 12),
-            ),
+            child: Text(t('colab.candado_aviso'),
+                style: const TextStyle(fontSize: 12)),
           ),
         ],
       ),

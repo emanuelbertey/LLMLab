@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../dataset/modelo.dart';
 import '../../dataset/repositorio.dart';
 import '../../validate/validador.dart';
+import '../i18n.dart';
 import '../widgets/barra_superior.dart';
 import '../widgets/comunes.dart';
 
@@ -41,11 +42,12 @@ class ValidarPantallaState extends State<ValidarPantalla> {
   }
 
   Widget encabezado(BuildContext context) => BarraSuperiorSeccion(
-        seccion: 'Validar',
+        seccion: t('validar.titulo'),
         pestanas: [
-          ('Validar', _pestana == 0, () => _irA(0, 0)),
-          ('Chequeos', _pestana == 1, () => _irA(1, 420)),
-          ('Estadísticas', _pestana == 2, () => _irA(2, 950)),
+          (t('validar.titulo'), _pestana == 0, () => _irA(0, 0)),
+          (t('validar.tab_chequeos'), _pestana == 1, () => _irA(1, 420)),
+          (t('validar.tab_estadisticas'), _pestana == 2,
+              () => _irA(2, 950)),
         ],
         acciones: [
           const SizedBox(width: 12),
@@ -55,7 +57,7 @@ class ValidarPantallaState extends State<ValidarPantalla> {
                 foregroundColor: Colors.white),
             onPressed: _validar,
             icon: const Icon(Icons.fact_check_rounded),
-            label: const Text('Elegir JSONL y validar'),
+            label: Text(t('validar.elegir_y_validar')),
           ),
         ],
       );
@@ -70,9 +72,19 @@ class ValidarPantallaState extends State<ValidarPantalla> {
     'de': 'alemán',
   };
 
+  /// Nombre visible del idioma (la clave interna no cambia).
+  String _idiomaVisible(String codigo) => switch (codigo) {
+        'es' => t('validar.idioma_es'),
+        'en' => t('validar.idioma_en'),
+        'pt' => t('validar.idioma_pt'),
+        'fr' => t('validar.idioma_fr'),
+        'de' => t('validar.idioma_de'),
+        _ => codigo,
+      };
+
   String _idioma = 'es';
   ResumenValidacion? _resumen;
-  String _estado = 'Abrí un JSONL para validarlo';
+  String? _estado;
   Duration? _duracion;
   List<FilaDataset>? _filas;
   String? _nombre;
@@ -82,7 +94,7 @@ class ValidarPantallaState extends State<ValidarPantalla> {
   Future<void> _validar() async {
     final r = await elegirJsonl();
     if (r == null) return;
-    setState(() => _estado = 'Validando…');
+    setState(() => _estado = t('validar.validando'));
     _filas = await RepositorioDataset.leer(r);
     _nombre = nombreBase(r);
     _correr();
@@ -98,9 +110,8 @@ class ValidarPantallaState extends State<ValidarPantalla> {
     if (_filas != null) {
       _correr();
     } else {
-      setState(() => _estado =
-          'Datos de prueba: $_nombrePrueba · ${_prueba!.length} filas. '
-              'Ahora elegí el JSONL a validar');
+      setState(() => _estado = t('validar.prueba_estado',
+          {'nombre': _nombrePrueba, 'n': _prueba!.length}));
     }
   }
 
@@ -114,9 +125,15 @@ class ValidarPantallaState extends State<ValidarPantalla> {
     setState(() {
       _resumen = resumen;
       _duracion = reloj.elapsed;
-      _estado = '$_nombre · ${filas.length} filas · '
-          '${resumen.errores} errores · ${resumen.avisos} avisos'
-          '${_nombrePrueba == null ? '' : ' · prueba: $_nombrePrueba'}';
+      _estado = t('validar.resumen_estado', {
+        'nombre': _nombre,
+        'n': filas.length,
+        'errores': resumen.errores,
+        'avisos': resumen.avisos,
+        'prueba': _nombrePrueba == null
+            ? ''
+            : t('validar.prueba_extra', {'nombre': _nombrePrueba}),
+      });
     });
   }
 
@@ -131,12 +148,11 @@ class ValidarPantallaState extends State<ValidarPantalla> {
         controller: _scroll,
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
         children: [
-          const Text('Validar',
-              style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
+          Text(t('validar.titulo'),
+              style:
+                  const TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
-          Text(
-              'Comprueba la calidad y consistencia del dataset antes del '
-              'entrenamiento',
+          Text(t('validar.subtitulo'),
               style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
           const SizedBox(height: 16),
           Wrap(
@@ -145,12 +161,14 @@ class ValidarPantallaState extends State<ValidarPantalla> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('Idioma esperado: '),
+                  Text(t('validar.idioma_esperado_label')),
                   DropdownButton<String>(
                     value: _idioma,
                     items: [
                       for (final e in _idiomas.entries)
-                        DropdownMenuItem(value: e.key, child: Text(e.value)),
+                        DropdownMenuItem(
+                            value: e.key,
+                            child: Text(_idiomaVisible(e.key))),
                     ],
                     onChanged: (v) => setState(() => _idioma = v ?? 'es'),
                   ),
@@ -158,39 +176,42 @@ class ValidarPantallaState extends State<ValidarPantalla> {
                 FilledButton.icon(
                   onPressed: _validar,
                   icon: const Icon(Icons.fact_check_rounded),
-                  label: const Text('Elegir JSONL y validar'),
+                  label: Text(t('validar.elegir_y_validar')),
                 ),
                 OutlinedButton.icon(
                   onPressed: _elegirPrueba,
                   icon: const Icon(Icons.science_outlined),
                   label: Text(_nombrePrueba == null
-                      ? 'Datos de prueba (opcional)'
-                      : 'Prueba: $_nombrePrueba'),
+                      ? t('validar.datos_prueba')
+                      : t('validar.prueba_boton',
+                          {'nombre': _nombrePrueba})),
                 ),
-                Text(_estado,
+                Text(_estado ?? t('validar.estado_inicial'),
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
               ]),
           const SizedBox(height: 20),
           _tarjetas(context, r),
           const SizedBox(height: 28),
-          const Text('Chequeos del dataset',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-          Text('Resultados del análisis automático',
+          Text(t('validar.chequeos_titulo'),
+              style:
+                  const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          Text(t('validar.chequeos_subtitulo'),
               style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
           const SizedBox(height: 12),
           if (r == null)
             _vacio(
-                context, 'Todavía no hay chequeos: elegí un JSONL y validalo.')
+                context, t('validar.sin_chequeos'))
           else
             ..._chequeos(context, r),
           const SizedBox(height: 28),
-          const Text('Estadísticas',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-          Text('Métricas del dataset validado',
+          Text(t('validar.tab_estadisticas'),
+              style:
+                  const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          Text(t('validar.estadisticas_subtitulo'),
               style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
           const SizedBox(height: 12),
           if (r == null)
-            _vacio(context, 'Sin estadísticas hasta validar un dataset.')
+            _vacio(context, t('validar.sin_estadisticas'))
           else ...[
             _estadisticas(context, r),
             const SizedBox(height: 16),
@@ -198,8 +219,12 @@ class ValidarPantallaState extends State<ValidarPantalla> {
             if (r.incidencias.isNotEmpty) ...[
               const SizedBox(height: 20),
               Text(
-                  'Incidencias (${r.incidencias.length}'
-                  '${r.incidencias.length > 100 ? ', primeras 100' : ''})',
+                  t('validar.incidencias', {
+                    'n': r.incidencias.length,
+                    'extra': r.incidencias.length > 100
+                        ? t('validar.incidencias_extra')
+                        : '',
+                  }),
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
@@ -214,7 +239,9 @@ class ValidarPantallaState extends State<ValidarPantalla> {
                     color:
                         i.severidad == Severidad.error ? _rojo : Colors.orange,
                   ),
-                  title: Text('Fila ${i.fila}: ${i.mensaje}',
+                  title: Text(
+                      t('validar.fila_mensaje',
+                          {'fila': i.fila, 'mensaje': i.mensaje}),
                       style: const TextStyle(fontSize: 12)),
                 ),
             ],
@@ -253,44 +280,44 @@ class ValidarPantallaState extends State<ValidarPantalla> {
       _tarjeta(
         context,
         ok: r == null ? null : filasConError == 0,
-        titulo: 'Filas válidas',
+        titulo: t('validar.filas_validas'),
         valor: r == null ? '—' : '$validas / ${r.total}',
         detalle: r == null
-            ? 'Sin validar todavía'
-            : '✓ ${pct(validas, r.total)} válidas',
+            ? t('validar.sin_validar')
+            : t('validar.validas_detalle', {'pct': pct(validas, r.total)}),
         detalleOk: true,
       ),
       _tarjeta(
         context,
         ok: r == null ? null : dups.isEmpty,
-        titulo: 'Duplicados',
+        titulo: t('validar.duplicados'),
         valor: r == null
             ? '—'
-            : dups.isEmpty
-                ? '0 detectados'
-                : '${dups.length} detectados',
+            : t('validar.detectados', {'n': dups.length}),
         detalle: r == null
-            ? 'Sin validar todavía'
+            ? t('validar.sin_validar')
             : dups.isEmpty
-                ? '✓ Sin duplicados exactos'
-                : '✕ Revisar filas ${dups.take(4).map((i) => i.fila).join(', ')}'
-                    '${dups.length > 4 ? '…' : ''}',
+                ? t('validar.sin_duplicados_detalle')
+                : t('validar.revisar_filas', {
+                    'filas': dups.take(4).map((i) => i.fila).join(', '),
+                    'extra': dups.length > 4 ? '…' : '',
+                  }),
         detalleOk: dups.isEmpty,
       ),
       _tarjeta(
         context,
         ok: contaminadas?.isEmpty,
-        titulo: 'Contaminación',
+        titulo: t('validar.contaminacion'),
         valor: contaminadas == null ? '—' : pct(contaminadas.length, r!.total),
         detalle: r == null
-            ? 'Sin validar todavía'
+            ? t('validar.sin_validar')
             : contaminadas == null
-                ? 'Sin datos de prueba: elegí un archivo para comparar'
+                ? t('validar.sin_prueba_detalle')
                 : contaminadas.isEmpty
-                    ? '✓ Sin contaminación detectada '
-                        '(${r.totalPrueba} filas de prueba)'
-                    : '✕ ${contaminadas.length} filas coinciden con '
-                        'los datos de prueba',
+                    ? t('validar.sin_contaminacion_detalle',
+                        {'n': r.totalPrueba})
+                    : t('validar.contaminadas_detalle',
+                        {'n': contaminadas.length}),
         detalleOk: contaminadas != null && contaminadas.isEmpty,
       ),
     ];
@@ -367,78 +394,92 @@ class ValidarPantallaState extends State<ValidarPantalla> {
     final ofensivo =
         _de(r, (i) => i.mensaje.startsWith('Posible lenguaje ofensivo'));
 
-    String filas(List<Incidencia> xs) =>
-        '→ Filas ${xs.take(4).map((i) => i.fila).join(', ')}'
-        '${xs.length > 4 ? '…' : ''}';
+    String filas(List<Incidencia> xs) => t('validar.filas_lista', {
+          'filas': xs.take(4).map((i) => i.fila).join(', '),
+          'extra': xs.length > 4 ? '…' : '',
+        });
 
     final contaminadas = r.contaminadas;
     final filasChequeo = <(bool?, String, String?, String)>[
       (
         salidaVacia.isEmpty,
-        'Formato de respuesta válido',
+        t('validar.formato_valido'),
         salidaVacia.isEmpty ? null : filas(salidaVacia),
         salidaVacia.isEmpty
-            ? '✓ ${r.total} / ${r.total} correctas'
-            : '✕ ${salidaVacia.length} con salida vacía',
+            ? t('validar.correctas_detalle', {'n': r.total, 'total': r.total})
+            : t('validar.salida_vacia_detalle', {'n': salidaVacia.length}),
       ),
       (
         instruccionVacia.isEmpty,
-        'Esquema de datos coherente',
+        t('validar.esquema_coherente'),
         instruccionVacia.isEmpty ? null : filas(instruccionVacia),
         instruccionVacia.isEmpty
-            ? '✓ Todos los campos cumplen el esquema'
-            : '✕ ${instruccionVacia.length} sin instrucción',
+            ? t('validar.esquema_ok')
+            : t('validar.sin_instruccion', {'n': instruccionVacia.length}),
       ),
       (
         dups.isEmpty,
-        dups.isEmpty ? 'Sin duplicados' : 'Duplicados detectados',
+        dups.isEmpty
+            ? t('validar.sin_duplicados')
+            : t('validar.duplicados_detectados'),
         dups.isEmpty ? null : filas(dups),
         dups.isEmpty
-            ? '✓ Sin duplicados exactos'
-            : '✕ ${dups.length} duplicados exactos encontrados',
+            ? t('validar.sin_duplicados_detalle')
+            : t('validar.duplicados_encontrados', {'n': dups.length}),
       ),
       (
         contaminadas?.isEmpty,
-        'Sin contaminación externa',
+        t('validar.sin_contaminacion_externa'),
         contaminadas == null || contaminadas.isEmpty
             ? null
-            : '→ Filas ${contaminadas.take(4).join(', ')}'
-                '${contaminadas.length > 4 ? '…' : ''} están en los '
-                'datos de prueba',
+            : t('validar.filas_en_prueba', {
+                'filas': contaminadas.take(4).join(', '),
+                'extra': contaminadas.length > 4 ? '…' : '',
+              }),
         contaminadas == null
-            ? '— Sin datos de prueba para comparar'
+            ? t('validar.sin_prueba_comparar')
             : contaminadas.isEmpty
-                ? '✓ 0% coincidencia con datos de prueba'
-                : '✕ ${r.total == 0 ? 0 : (100 * contaminadas.length / r.total).toStringAsFixed(1)}% '
-                    'coincidencia con datos de prueba',
+                ? t('validar.coincidencia_cero')
+                : t('validar.coincidencia_pct', {
+                    'pct': r.total == 0
+                        ? 0
+                        : (100 * contaminadas.length / r.total)
+                            .toStringAsFixed(1),
+                  }),
       ),
       (
         idiomaMal.isEmpty,
-        'Idioma esperado: ${_idiomas[_idioma]}',
+        t('validar.idioma_esperado', {'idioma': _idiomaVisible(_idioma)}),
         idiomaMal.isEmpty ? null : filas(idiomaMal),
         idiomaMal.isEmpty
-            ? '✓ Todas en ${_idiomas[_idioma]} (o sin detectar)'
-            : '✕ ${idiomaMal.length} en otro idioma',
+            ? t('validar.todas_en_idioma', {'idioma': _idiomaVisible(_idioma)})
+            : t('validar.otro_idioma', {'n': idiomaMal.length}),
       ),
       (
         largoMal.isEmpty,
-        'Largo de texto',
+        t('validar.largo_texto'),
         largoMal.isEmpty ? null : filas(largoMal),
         largoMal.isEmpty
-            ? '✓ Sin textos fuera de rango'
-            : '✕ ${largoMal.length} fuera de rango',
+            ? t('validar.sin_fuera_rango')
+            : t('validar.fuera_rango', {'n': largoMal.length}),
       ),
       (
         ofensivo.isEmpty,
-        'Regla: Sin lenguaje ofensivo',
+        t('validar.regla_ofensivo'),
         ofensivo.isEmpty
             ? null
-            : '→ ${ofensivo.length == 1 ? 'Fila ${ofensivo.first.fila} contiene' : 'Filas ${ofensivo.take(4).map((i) => i.fila).join(', ')}${ofensivo.length > 4 ? '…' : ''} contienen'} '
-                'posible lenguaje inapropiado',
+            : ofensivo.length == 1
+                ? t('validar.fila_contiene', {'fila': ofensivo.first.fila})
+                : t('validar.filas_contienen', {
+                    'filas':
+                        ofensivo.take(4).map((i) => i.fila).join(', '),
+                    'extra': ofensivo.length > 4 ? '…' : '',
+                  }),
         ofensivo.isEmpty
-            ? '✓ Sin términos ofensivos de la lista'
-            : '✕ ${ofensivo.length} '
-                '${ofensivo.length == 1 ? 'infracción encontrada' : 'infracciones encontradas'}',
+            ? t('validar.sin_ofensivos')
+            : ofensivo.length == 1
+                ? t('validar.infraccion', {'n': ofensivo.length})
+                : t('validar.infracciones', {'n': ofensivo.length}),
       ),
     ];
 
@@ -524,12 +565,12 @@ class ValidarPantallaState extends State<ValidarPantalla> {
           ]),
         );
 
-    final distribucion = caja('Distribución de idiomas', [
+    final distribucion = caja(t('validar.distribucion'), [
       for (final e in idiomas) ...[
         Row(children: [
           SizedBox(
               width: 90,
-              child: Text(_idiomas[e.key] ?? e.key,
+              child: Text(_idiomaVisible(e.key),
                   style: const TextStyle(fontSize: 14))),
           Expanded(
             child: ClipRRect(
@@ -553,14 +594,21 @@ class ValidarPantallaState extends State<ValidarPantalla> {
       ],
     ]);
 
-    final tiempo = caja('Tiempo de procesamiento', [
+    final tiempo = caja(t('validar.tiempo_procesamiento'), [
       Text('${segundos.toStringAsFixed(1)}s',
           style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold)),
       const SizedBox(height: 8),
-      Text('Promedio por 100 filas: ${por100.toStringAsFixed(2)}s',
+      Text(
+          t('validar.promedio_100',
+              {'segundos': por100.toStringAsFixed(2)}),
           style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
       const SizedBox(height: 4),
-      Text('${r.total} filas · ${r.errores} errores · ${r.avisos} avisos',
+      Text(
+          t('validar.resumen_cifras', {
+            'total': r.total,
+            'errores': r.errores,
+            'avisos': r.avisos,
+          }),
           style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
     ]);
 
@@ -587,21 +635,16 @@ class ValidarPantallaState extends State<ValidarPantalla> {
         _de(r, (i) => i.mensaje.startsWith('Posible lenguaje ofensivo')).length;
     final contaminadas = r.contaminadas?.length ?? 0;
     final texto = r.errores > 0
-        ? 'Recomendación: corregir las ${r.errores} filas con error antes de '
-            'continuar al entrenamiento'
+        ? t('validar.recomendacion_errores', {'n': r.errores})
         : contaminadas > 0
-            ? 'Recomendación: quitar las $contaminadas filas que coinciden '
-                'con los datos de prueba antes de entrenar'
+            ? t('validar.recomendacion_contaminadas', {'n': contaminadas})
             : dups > 0
-                ? 'Recomendación: revisar y eliminar los $dups duplicados antes '
-                    'de continuar al entrenamiento'
+                ? t('validar.recomendacion_duplicados', {'n': dups})
                 : ofensivo > 0
-                    ? 'Recomendación: revisar las $ofensivo filas con posible '
-                        'lenguaje ofensivo antes de continuar al entrenamiento'
+                    ? t('validar.recomendacion_ofensivo', {'n': ofensivo})
                     : r.avisos > 0
-                        ? 'Recomendación: revisar los ${r.avisos} avisos antes de '
-                            'continuar al entrenamiento'
-                        : 'Sin incidencias: el dataset está listo para entrenar';
+                        ? t('validar.recomendacion_avisos', {'n': r.avisos})
+                        : t('validar.listo_entrenar');
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(

@@ -12,6 +12,7 @@ import 'colab_tasks_screen.dart';
 import '../services/colab_service.dart';
 import '../services/settings.dart';
 import '../services/status_notifier.dart';
+import '../app/i18n.dart';
 import '../app/widgets/colab_ping_log.dart';
 
 /// Diálogo de gestión de Colab: autenticación (loopback), sesiones, keep-alive.
@@ -52,12 +53,12 @@ Future<void> showColabDialog(BuildContext context) async {
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Colab no abrió'),
-        content: Text('Precarga falló: $preloadError'),
+        title: Text(t('colab.no_abrio')),
+        content: Text(t('colab.precarga_fallo', {'e': preloadError})),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cerrar')),
+              child: Text(t('comun.cerrar'))),
         ],
       ),
     );
@@ -128,7 +129,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
       setState(() {});
       await _loadSessions();
     } catch (e) {
-      if (mounted) setState(() => _error = 'Error: $e');
+      if (mounted) setState(() => _error = t('comun.error_detalle', {'e': e}));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -164,14 +165,15 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
           ColabService().registrarSesiones(_sessions);
           if (mounted) {
             setState(() {
-              _error = 'Celda muerta (${ColabService().espejoError}): '
-                  'se quitó sola. Solo queda la X del servicio.';
+              _error =
+                  t('colab.celda_muerta', {'e': ColabService().espejoError});
             });
           }
         }
       } catch (_) {}
     } catch (e) {
-      if (mounted) setState(() => _error = 'Error cargando sesiones: $e');
+      if (mounted)
+        setState(() => _error = t('colab.error_cargando_sesiones', {'e': e}));
     }
     if (mounted) setState(() => _loading = false);
   }
@@ -184,8 +186,8 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
       }
       if (mounted) {
         setState(() => _sessions = ColabService().sesiones);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('demo (--dev): sesión simulada, sin cuenta')));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(t('colab.demo_sesion_simulada'))));
       }
       return;
     }
@@ -197,10 +199,10 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text('Elegí el runtime',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(t('colab.elegi_runtime'),
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
             ),
             ...ColabAccelerator.values.map((a) => ListTile(
                   leading: Icon(
@@ -209,17 +211,16 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                         : a == ColabAccelerator.tpu
                             ? Icons.grid_view
                             : Icons.bolt,
-                    color: a == ColabAccelerator.cpu
-                        ? Colors.grey
-                        : Colors.amber,
+                    color:
+                        a == ColabAccelerator.cpu ? Colors.grey : Colors.amber,
                   ),
                   title: Text(a.label),
                   subtitle: a == ColabAccelerator.cpu
-                      ? const Text('Gratis, siempre disponible',
-                          style: TextStyle(fontSize: 11))
+                      ? Text(t('colab.gratis_siempre'),
+                          style: const TextStyle(fontSize: 11))
                       : a == ColabAccelerator.a100
-                          ? const Text('Requiere Pro+',
-                              style: TextStyle(fontSize: 11))
+                          ? Text(t('colab.requiere_pro'),
+                              style: const TextStyle(fontSize: 11))
                           : null,
                   onTap: () => Navigator.pop(sheetCtx, a),
                 )),
@@ -242,20 +243,20 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
       if (!ColabService().pingActivo) {
         final nuevas = _sessions.where((s) => !antes.contains(s.endpoint));
         final primera = nuevas.isNotEmpty ? nuevas.first : null;
-        final destino = primera ??
-            (_sessions.isNotEmpty ? _sessions.first : null);
+        final destino =
+            primera ?? (_sessions.isNotEmpty ? _sessions.first : null);
         if (destino != null) {
           try {
             await ColabService().startKeepAlive(destino.endpoint);
           } catch (e) {
-            _error = 'Celda creada pero el ping no arrancó: $e';
+            _error = t('colab.celda_creada_sin_ping', {'e': e});
           }
         }
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Error creando sesión: $e';
+          _error = t('colab.error_creando_sesion', {'e': e});
           _loading = false;
         });
       }
@@ -289,32 +290,31 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
-        title: const Text('Llaves de Colab'),
+        title: Text(t('colab.llaves_titulo')),
         content: SizedBox(
           width: 380,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Client ID y Client Secret de tu proyecto de Google Cloud '
-                '(credenciales OAuth). Dejá vacío para usar las embebidas.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+              Text(
+                t('colab.llaves_desc'),
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: idCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Client ID',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: t('colab.client_id'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: secCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Client Secret',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: t('colab.client_secret'),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
                 obscureText: true,
@@ -325,7 +325,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dctx, false),
-            child: const Text('Cancelar'),
+            child: Text(t('comun.cancelar')),
           ),
           TextButton(
             onPressed: () async {
@@ -335,7 +335,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
               await CuentasColab.olvidar();
               if (dctx.mounted) Navigator.pop(dctx, true);
             },
-            child: const Text('Restablecer'),
+            child: Text(t('colab.restablecer')),
           ),
           FilledButton(
             onPressed: () async {
@@ -349,7 +349,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
               );
               if (dctx.mounted) Navigator.pop(dctx, true);
             },
-            child: const Text('Guardar'),
+            child: Text(t('comun.guardar')),
           ),
         ],
       ),
@@ -373,7 +373,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Google Colab'),
+      title: Text(t('colab.google_colab')),
       content: SizedBox(
         width: 420,
         child: Column(
@@ -382,12 +382,11 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
             if (!ColabService().autenticado) ...[
               const Icon(Icons.cloud_off, size: 48, color: Colors.grey),
               const SizedBox(height: 12),
-              const Text('No autenticado con Google Colab'),
+              Text(t('colab.no_autenticado')),
               const SizedBox(height: 8),
-              const Text(
-                'Se abrirá el navegador de Google para iniciar sesión.\n'
-                'El código se captura solo, no tenés que copiar nada.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+              Text(
+                t('colab.iniciar_sesion_desc'),
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 4),
@@ -396,8 +395,8 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                 icon: const Icon(Icons.key, size: 18),
                 label: Text(
                   ColabConfig.usingCustomKeys
-                      ? 'Llaves: manuales (+)'
-                      : 'Llaves: embebidas (+)',
+                      ? t('colab.llaves_manuales_mas')
+                      : t('colab.llaves_embebidas_mas'),
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
@@ -409,13 +408,13 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                   const SizedBox(width: 8),
                   Expanded(
                       child: Text(ColabService().demo
-                          ? 'Autenticado · demo (--dev)'
-                          : 'Autenticado')),
+                          ? t('colab.autenticado_demo')
+                          : t('colab.autenticado'))),
                   IconButton(
                     onPressed: _loading ? null : _showKeysDialog,
                     tooltip: ColabConfig.usingCustomKeys
-                        ? 'Llaves manuales (+)'
-                        : 'Llaves embebidas (+)',
+                        ? t('colab.llaves_manuales')
+                        : t('colab.llaves_embebidas'),
                     icon: const Icon(Icons.key, size: 20),
                   ),
                   TextButton(
@@ -425,34 +424,33 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                       ColabService().registrarLogout();
                       if (mounted) setState(() {});
                     },
-                    child: const Text('Salir'),
+                    child: Text(t('colab.salir')),
                   ),
                 ],
               ),
               const Divider(),
               Row(
                 children: [
-                  Text('Sesiones: ${_sessions.length}'),
+                  Text(t('colab.sesiones_n', {'n': _sessions.length})),
                   const Spacer(),
                   IconButton(
                     icon: const Icon(Icons.refresh),
                     onPressed: _loading ? null : _loadSessions,
-                    tooltip: 'Recargar',
+                    tooltip: t('colab.recargar'),
                   ),
                   FilledButton.icon(
                     onPressed: _loading ? null : _createSession,
                     icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Crear',
-                        style: TextStyle(fontSize: 13)),
+                    label: Text(t('comun.crear'),
+                        style: const TextStyle(fontSize: 13)),
                   ),
                 ],
               ),
               if (_sessions.isEmpty && !_loading)
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text('No hay sesiones activas.\n'
-                      'Tocá "Crear" para iniciar un runtime.',
-                      style: TextStyle(color: Colors.grey, fontSize: 13),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(t('colab.sin_sesiones_activas'),
+                      style: const TextStyle(color: Colors.grey, fontSize: 13),
                       textAlign: TextAlign.center),
                 ),
               ..._sessions.map((s) => Card(
@@ -461,9 +459,7 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                     child: ListTile(
                       dense: true,
                       leading: Icon(
-                        s.accelerator == 'NONE'
-                            ? Icons.memory
-                            : Icons.bolt,
+                        s.accelerator == 'NONE' ? Icons.memory : Icons.bolt,
                         color: s.accelerator == 'NONE'
                             ? Colors.grey
                             : Colors.amber,
@@ -472,10 +468,9 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                       title: Text(s.endpoint,
                           style: const TextStyle(fontSize: 12),
                           overflow: TextOverflow.ellipsis),
-                      subtitle: Text(
-                          '${s.tipoLabel} · ${s.formaLabel}',
-                          style:
-                              const TextStyle(fontSize: 11, color: Colors.grey)),
+                      subtitle: Text('${s.tipoLabel} · ${s.formaLabel}',
+                          style: const TextStyle(
+                              fontSize: 11, color: Colors.grey)),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -484,12 +479,12 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                             const Icon(Icons.timer,
                                 size: 16, color: Colors.blue),
                           IconButton(
-                            tooltip: 'Celdas (Python)',
+                            tooltip: t('colab.celdas_python'),
                             icon: const Icon(Icons.terminal, size: 20),
                             onPressed: () => _openPython(s),
                           ),
                           IconButton(
-                            tooltip: 'Tareas',
+                            tooltip: t('colab.tareas'),
                             icon: const Icon(Icons.playlist_add, size: 20),
                             onPressed: () => _openTasks(s),
                           ),
@@ -515,7 +510,8 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                                   } catch (e) {
                                     if (mounted) {
                                       setState(() {
-                                        _error = 'Error soltando: $e';
+                                        _error =
+                                            t('colab.error_soltando', {'e': e});
                                         _loading = false;
                                       });
                                     }
@@ -523,14 +519,14 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                                   break;
                               }
                             },
-                            itemBuilder: (_) => const [
+                            itemBuilder: (_) => [
                               PopupMenuItem(
                                   value: 'unassign',
                                   child: Row(children: [
-                                    Icon(Icons.link_off,
+                                    const Icon(Icons.link_off,
                                         size: 18, color: Colors.redAccent),
-                                    SizedBox(width: 8),
-                                    Text('Soltar'),
+                                    const SizedBox(width: 8),
+                                    Text(t('colab.soltar')),
                                   ])),
                             ],
                           ),
@@ -563,15 +559,18 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                       const SizedBox(width: 6),
                       Expanded(
                           child: Text(
-                              'Ping cada 60s · Pings: '
-                              '${ColabService().pingsTotales}'
-                              '${ColabService().ultimoPingHora != null ? ' · último ${ColabService().ultimoPingHora} ok' : ''}',
+                              t('colab.ping_cada_60_pings',
+                                      {'n': ColabService().pingsTotales}) +
+                                  (ColabService().ultimoPingHora != null
+                                      ? t('colab.ultimo_ping', {
+                                          'hora': ColabService().ultimoPingHora
+                                        })
+                                      : ''),
                               style: const TextStyle(fontSize: 12))),
                       OutlinedButton.icon(
                         onPressed: () => showColabPingLog(context),
-                        icon: const Icon(Icons.receipt_long_rounded,
-                            size: 16),
-                        label: const Text('Log'),
+                        icon: const Icon(Icons.receipt_long_rounded, size: 16),
+                        label: Text(t('comun.log')),
                       ),
                     ],
                   ),
@@ -602,19 +601,19 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
                   children: [
                     Expanded(
                       child: Text(_error!,
-                          style: const TextStyle(
-                              color: Colors.red, fontSize: 12)),
+                          style:
+                              const TextStyle(color: Colors.red, fontSize: 12)),
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Copiar error',
+                      tooltip: t('comun.copiar_error'),
                       icon: const Icon(Icons.copy, size: 16),
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: _error!));
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Copiado'),
-                              duration: Duration(seconds: 1)),
+                          SnackBar(
+                              content: Text(t('comun.copiado')),
+                              duration: const Duration(seconds: 1)),
                         );
                       },
                     ),
@@ -627,12 +626,12 @@ class _ColabDialogBodyState extends State<_ColabDialogBody> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cerrar'),
+          child: Text(t('comun.cerrar')),
         ),
         if (!ColabService().autenticado)
           FilledButton(
             onPressed: _loading ? null : _startLogin,
-            child: const Text('Iniciar sesión'),
+            child: Text(t('colab.iniciar_sesion')),
           ),
       ],
     );

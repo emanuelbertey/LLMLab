@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app/i18n.dart';
 import '../services/colab_service.dart';
 import 'candado_pin.dart';
 import 'cuaderno_json.dart';
@@ -13,8 +14,9 @@ import 'colab_runtime.dart';
 void _copyText(BuildContext context, String text) {
   Clipboard.setData(ClipboardData(text: text));
   ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('Copiado al portapapeles'),
-        duration: Duration(seconds: 1)),
+    SnackBar(
+        content: Text(t('comun.copiado_portapapeles')),
+        duration: const Duration(seconds: 1)),
   );
 }
 
@@ -45,7 +47,7 @@ class ColabCellsScreen extends StatefulWidget {
 class _ColabCellsScreenState extends State<ColabCellsScreen> {
   late final ColabRuntime _runtime;
   final List<_Cell> _cells = [];
-  String _connStatus = 'Conectando...';
+  String _connStatus = t('colab.conectando');
   bool _connected = false;
   bool _connecting = false;
   String? _lastConnError;
@@ -60,8 +62,8 @@ print("Python:", sys.version.split()[0])''';
   @override
   void initState() {
     super.initState();
-    _runtime =
-        ColabRuntime(serverUrl: widget.serverUrl, proxyToken: widget.proxyToken);
+    _runtime = ColabRuntime(
+        serverUrl: widget.serverUrl, proxyToken: widget.proxyToken);
     // Input interactivo: cuando el kernel pide datos (input()), abrir diálogo.
     _runtime.onInputRequest = _askInput;
     // Celda de ejemplo precargada para probar al instante.
@@ -69,9 +71,8 @@ print("Python:", sys.version.split()[0])''';
     if (ColabService().demo) {
       // Demo --dev: kernel simulado conectado, sin cuenta ni red.
       _connected = true;
-      _connStatus = 'Kernel conectado · demo (--dev) · CPU Std';
-      _cells.first.output =
-          'Hola Mundo desde Colab 🚀\nPython: 3.12 (demo)';
+      _connStatus = t('colab.kernel_conectado_demo');
+      _cells.first.output = 'Hola Mundo desde Colab 🚀\nPython: 3.12 (demo)';
       _cells.first.status = 'ok';
     } else {
       _connect();
@@ -85,13 +86,13 @@ print("Python:", sys.version.split()[0])''';
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('El programa pide datos'),
+        title: Text(t('colab.programa_pide_datos')),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           obscureText: password,
           decoration: InputDecoration(
-            labelText: prompt.isEmpty ? 'Ingresá un valor:' : prompt,
+            labelText: prompt.isEmpty ? t('colab.ingresa_valor') : prompt,
             border: const OutlineInputBorder(),
           ),
           onSubmitted: (v) => Navigator.pop(ctx),
@@ -99,7 +100,7 @@ print("Python:", sys.version.split()[0])''';
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Enviar')),
+              child: Text(t('comun.enviar'))),
         ],
       ),
     );
@@ -114,11 +115,11 @@ print("Python:", sys.version.split()[0])''';
       setState(() {
         _connected = true;
         _connecting = false;
-        _connStatus = 'Kernel conectado';
+        _connStatus = t('colab.kernel_conectado');
       });
     } catch (e) {
       setState(() {
-        _connStatus = 'Error: $e';
+        _connStatus = t('comun.error_detalle', {'e': e});
         _connecting = false;
       });
       _lastConnError = e.toString();
@@ -130,9 +131,10 @@ print("Python:", sys.version.split()[0])''';
   /// esperando nada, el mensaje se ignora del otro lado.
   Future<void> _sendManualInput() async {
     if (_runningIndex == null) return;
-    final prompt = _runtime.waitingForInput && _runtime.lastInputPrompt.isNotEmpty
-        ? _runtime.lastInputPrompt
-        : 'Input manual (celda ${_runningIndex! + 1}):';
+    final prompt =
+        _runtime.waitingForInput && _runtime.lastInputPrompt.isNotEmpty
+            ? _runtime.lastInputPrompt
+            : t('colab.input_manual', {'n': _runningIndex! + 1});
     final value = await _askInput(prompt, false);
     if (!mounted) return;
     final wasWaiting = _runtime.waitingForInput;
@@ -140,8 +142,8 @@ print("Python:", sys.version.split()[0])''';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(wasWaiting
-            ? 'Input enviado a la celda'
-            : 'Enviado (el kernel no parecía esperar input)'),
+            ? t('colab.input_enviado')
+            : t('colab.input_enviado_sin_espera')),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -163,8 +165,7 @@ print("Python:", sys.version.split()[0])''';
         await Future<void>.delayed(const Duration(milliseconds: 400));
         if (mounted) {
           setState(() {
-            cell.output =
-                'Hola Mundo desde Colab 🚀\nPython: 3.12 (demo)';
+            cell.output = 'Hola Mundo desde Colab 🚀\nPython: 3.12 (demo)';
             cell.status = 'ok';
           });
         }
@@ -180,12 +181,12 @@ print("Python:", sys.version.split()[0])''';
         },
       );
       setState(() {
-        cell.output = res.output.isEmpty ? '(sin salida)' : res.output;
+        cell.output = res.output.isEmpty ? t('comun.sin_salida') : res.output;
         cell.status = res.isError ? 'error' : 'ok';
       });
     } catch (e) {
       setState(() {
-        cell.output = 'Error: $e';
+        cell.output = t('comun.error_detalle', {'e': e});
         cell.status = 'error';
       });
     } finally {
@@ -205,9 +206,7 @@ print("Python:", sys.version.split()[0])''';
 
   void _avisoBloqueado() {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-          content: Text(
-              'Candado activado: desbloqueá con el PIN para cambiar algo')),
+      SnackBar(content: Text(t('colab.candado_aviso'))),
     );
   }
 
@@ -216,20 +215,19 @@ print("Python:", sys.version.split()[0])''';
   Future<void> _guardarCuaderno() async {
     final texto = CuadernoJson.codificar([
       for (final c in _cells)
-        CeldaCuaderno(
-            codigo: c.code.text, salida: c.output, estado: c.status),
+        CeldaCuaderno(codigo: c.code.text, salida: c.output, estado: c.status),
     ]);
     try {
       String? ruta;
       if (Platform.isAndroid) {
         ruta = await FilePicker.platform.saveFile(
-          dialogTitle: 'Guardar cuaderno JSON',
+          dialogTitle: t('colab.guardar_cuaderno_json'),
           fileName: 'cuaderno_colab.json',
           bytes: Uint8List.fromList(utf8.encode(texto)),
         );
       } else {
         ruta = await FilePicker.platform.saveFile(
-          dialogTitle: 'Guardar cuaderno JSON',
+          dialogTitle: t('colab.guardar_cuaderno_json'),
           fileName: 'cuaderno_colab.json',
         );
         if (ruta != null) {
@@ -240,13 +238,13 @@ print("Python:", sys.version.split()[0])''';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
             content: Text(ruta == null
-                ? 'Guardado cancelado: no se escribió nada'
-                : 'Cuaderno guardado: ${_cells.length} celdas en JSON')),
+                ? t('colab.guardado_cancelado')
+                : t('colab.cuaderno_guardado', {'n': _cells.length}))),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error guardando cuaderno: $e')),
+        SnackBar(content: Text(t('colab.error_guardando_cuaderno', {'e': e}))),
       );
     }
   }
@@ -260,7 +258,7 @@ print("Python:", sys.version.split()[0])''';
     }
     try {
       final r = await FilePicker.platform.pickFiles(
-        dialogTitle: 'Abrir cuaderno JSON',
+        dialogTitle: t('colab.abrir_cuaderno_json'),
         type: FileType.custom,
         allowedExtensions: ['json'],
         withData: true,
@@ -288,18 +286,17 @@ print("Python:", sys.version.split()[0])''';
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content:
-                Text('Cuaderno abierto: ${celdas.length} celdas recuperadas')),
+            content: Text(t('colab.cuaderno_abierto', {'n': celdas.length}))),
       );
     } on FormatException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se abrió: ${e.message}')),
+        SnackBar(content: Text(t('colab.no_se_abrio', {'e': e.message}))),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error abriendo cuaderno: $e')),
+        SnackBar(content: Text(t('colab.error_abriendo_cuaderno', {'e': e}))),
       );
     }
   }
@@ -309,36 +306,35 @@ print("Python:", sys.version.split()[0])''';
     return Scaffold(
       appBar: AppBar(
         title: Text(
-            'Colab Python ${_connected ? "●" : "○"}${ColabService().demo ? ' · demo (--dev)' : ''}'),
+            '${t('colab.tab_python')} ${_connected ? "●" : "○"}${ColabService().demo ? ' · ${t('colab.demo')}' : ''}'),
         actions: [
           if (_runningIndex != null) ...[
             IconButton(
-              tooltip: 'Mandar input a la celda (aunque no lo pida)',
+              tooltip: t('colab.mandar_input_tooltip'),
               onPressed: _sendManualInput,
               icon: const Icon(Icons.keyboard, color: Colors.amberAccent),
             ),
             IconButton(
-              tooltip: 'Frenar celda',
+              tooltip: t('colab.frenar_celda'),
               onPressed: _bloqueado ? null : _stopCell,
               icon: const Icon(Icons.stop, color: Colors.redAccent),
             ),
           ],
           IconButton(
-            tooltip: 'Guardar cuaderno JSON (todas las celdas)',
+            tooltip: t('colab.guardar_cuaderno_tooltip'),
             onPressed: _guardarCuaderno,
             icon: const Icon(Icons.save_alt),
           ),
           IconButton(
-            tooltip: 'Abrir cuaderno JSON',
+            tooltip: t('colab.abrir_cuaderno_json'),
             onPressed: _abrirCuaderno,
             icon: const Icon(Icons.folder_open),
           ),
           BotonCandado(onCambio: () => setState(() {})),
           IconButton(
-            tooltip: 'Nueva celda',
-            onPressed: _bloqueado
-                ? null
-                : () => setState(() => _cells.add(_Cell())),
+            tooltip: t('colab.nueva_celda'),
+            onPressed:
+                _bloqueado ? null : () => setState(() => _cells.add(_Cell())),
             icon: const Icon(Icons.add),
           ),
         ],
@@ -361,18 +357,18 @@ print("Python:", sys.version.split()[0])''';
                 if (_lastConnError != null)
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: 'Copiar error',
+                    tooltip: t('comun.copiar_error'),
                     icon: const Icon(Icons.copy, size: 16),
                     onPressed: () => _copyText(context, _lastConnError!),
                   ),
                 if (!_connected && !_connecting)
                   IconButton(
                     visualDensity: VisualDensity.compact,
-                    tooltip: 'Reintentar conexión',
+                    tooltip: t('colab.reintentar_conexion'),
                     icon: const Icon(Icons.refresh, size: 18),
                     onPressed: () {
                       setState(() {
-                        _connStatus = 'Conectando...';
+                        _connStatus = t('colab.conectando');
                         _lastConnError = null;
                         _connecting = true;
                       });
@@ -389,13 +385,13 @@ print("Python:", sys.version.split()[0])''';
               OutlinedButton.icon(
                 onPressed: _guardarCuaderno,
                 icon: const Icon(Icons.save_alt, size: 16),
-                label: const Text('Guardar cuaderno JSON'),
+                label: Text(t('colab.guardar_cuaderno_json')),
               ),
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: _abrirCuaderno,
                 icon: const Icon(Icons.folder_open, size: 16),
-                label: const Text('Abrir cuaderno JSON'),
+                label: Text(t('colab.abrir_cuaderno_json')),
               ),
             ]),
           ),
@@ -423,9 +419,10 @@ print("Python:", sys.version.split()[0])''';
                             const Spacer(),
                             IconButton(
                               visualDensity: VisualDensity.compact,
-                              onPressed: cell.running || !_connected || _bloqueado
-                                  ? null
-                                  : () => _runCell(i),
+                              onPressed:
+                                  cell.running || !_connected || _bloqueado
+                                      ? null
+                                      : () => _runCell(i),
                               icon: cell.running
                                   ? const SizedBox(
                                       width: 16,
@@ -438,27 +435,23 @@ print("Python:", sys.version.split()[0])''';
                             if (cell.running)
                               IconButton(
                                 visualDensity: VisualDensity.compact,
-                                tooltip:
-                                    'Mandar input (aunque no lo pida)',
+                                tooltip: t('colab.mandar_input_corto'),
                                 onPressed: _sendManualInput,
                                 icon: const Icon(Icons.keyboard,
-                                    size: 20,
-                                    color: Colors.amberAccent),
+                                    size: 20, color: Colors.amberAccent),
                               ),
                             IconButton(
                               visualDensity: VisualDensity.compact,
                               onPressed: _cells.length <= 1 || _bloqueado
                                   ? null
-                                  : () =>
-                                      setState(() => _cells.removeAt(i)),
+                                  : () => setState(() => _cells.removeAt(i)),
                               icon: const Icon(Icons.delete_outline,
                                   size: 20, color: Colors.redAccent),
                             ),
                           ],
                         ),
                         ConstrainedBox(
-                          constraints:
-                              const BoxConstraints(maxHeight: 320),
+                          constraints: const BoxConstraints(maxHeight: 320),
                           child: TextField(
                             controller: cell.code,
                             readOnly: _bloqueado,
@@ -473,7 +466,7 @@ print("Python:", sys.version.split()[0])''';
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              hintText: 'Código Python...',
+                              hintText: t('colab.codigo_python_hint'),
                             ),
                           ),
                         ),
@@ -481,18 +474,15 @@ print("Python:", sys.version.split()[0])''';
                           const SizedBox(height: 8),
                           Container(
                             width: double.infinity,
-                            constraints:
-                                const BoxConstraints(minHeight: 40),
-                            padding:
-                                const EdgeInsets.fromLTRB(8, 4, 4, 8),
+                            constraints: const BoxConstraints(minHeight: 40),
+                            padding: const EdgeInsets.fromLTRB(8, 4, 4, 8),
                             decoration: BoxDecoration(
                               color: Colors.black,
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: cell.status == 'error'
                                     ? Colors.redAccent.withValues(alpha: .4)
-                                    : Colors.greenAccent
-                                        .withValues(alpha: .25),
+                                    : Colors.greenAccent.withValues(alpha: .25),
                               ),
                             ),
                             child: Column(
@@ -512,7 +502,7 @@ print("Python:", sys.version.split()[0])''';
                                   alignment: Alignment.bottomRight,
                                   child: IconButton(
                                     visualDensity: VisualDensity.compact,
-                                    tooltip: 'Copiar salida',
+                                    tooltip: t('colab.copiar_salida'),
                                     icon: const Icon(Icons.copy, size: 14),
                                     onPressed: () =>
                                         _copyText(context, cell.output),

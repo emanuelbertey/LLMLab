@@ -9,6 +9,7 @@ import '../../dataset/repositorio.dart';
 import '../../translate/proveedor_openai.dart';
 import '../../translate/traductor_dataset.dart';
 import '../ajustes_api.dart';
+import '../i18n.dart';
 import '../widgets/barra_superior.dart';
 import '../widgets/comunes.dart';
 
@@ -45,11 +46,12 @@ class TraducirPantallaState extends State<TraducirPantalla> {
   }
 
   Widget encabezado(BuildContext context) => BarraSuperiorSeccion(
-        seccion: 'Traducir',
+        seccion: t('traducir.titulo_seccion'),
         pestanas: [
-          ('Traducción simple', _pestana == 0, () => _irA(0, 0)),
-          ('Dataset JSONL', _pestana == 1, () => _irA(1, 620)),
-          ('Validación', _pestana == 2, () => _irA(2, 1050)),
+          (t('traducir.tab_simple'), _pestana == 0, () => _irA(0, 0)),
+          (t('traducir.tab_dataset'), _pestana == 1, () => _irA(1, 620)),
+          (t('traducir.tab_validacion'), _pestana == 2,
+              () => _irA(2, 1050)),
         ],
       );
 
@@ -63,13 +65,24 @@ class TraducirPantallaState extends State<TraducirPantalla> {
     'it': 'Italiano',
   };
 
+  /// Nombre visible del idioma (el de [_idiomas] va al prompt, no cambia).
+  String _idiomaVisible(String codigo) => switch (codigo) {
+        'en' => t('traducir.idioma_en'),
+        'es' => t('traducir.idioma_es'),
+        'pt' => t('traducir.idioma_pt'),
+        'fr' => t('traducir.idioma_fr'),
+        'de' => t('traducir.idioma_de'),
+        'it' => t('traducir.idioma_it'),
+        _ => codigo,
+      };
+
   String? _entrada;
   bool _corriendo = false;
   bool _cancelar = false;
   bool _pausado = false;
   ProgresoTraduccion? _progreso;
   ResultadoValidacion? _validacion;
-  String _estado = 'Elegí un JSONL y traducí (checkpoint: reanuda solo)';
+  String? _estado;
 
   // Vista previa real: primeras filas del origen y de lo ya traducido.
   List<String> _previaOrigen = const [];
@@ -152,7 +165,7 @@ class TraducirPantallaState extends State<TraducirPantalla> {
 
   Future<void> _elegirSalida() async {
     final r = await FilePicker.platform.saveFile(
-      dialogTitle: 'Guardar traducción como…',
+      dialogTitle: t('traducir.guardar_traduccion_como'),
       fileName: _salida.isEmpty ? 'traducido.jsonl' : nombreBase(_salida),
     );
     if (r != null) setState(() => _salidaCtrl.text = r);
@@ -166,14 +179,15 @@ class TraducirPantallaState extends State<TraducirPantalla> {
     if (!await f.exists()) return;
     final bytes = await f.readAsBytes();
     final destino = await FilePicker.platform.saveFile(
-      dialogTitle: 'Exportar traducción a…',
+      dialogTitle: t('traducir.exportar_como'),
       fileName: nombreBase(ruta),
       bytes: bytes,
     );
     if (!mounted) return;
     setState(() => _estado = destino == null
-        ? 'Exportación cancelada: el checkpoint interno se conserva'
-        : 'Exportado a $destino (${bytes.length} bytes)');
+        ? t('traducir.exportacion_cancelada')
+        : t('traducir.exportado',
+            {'destino': destino, 'bytes': bytes.length}));
   }
 
   Future<void> _traducir() async {
@@ -183,8 +197,7 @@ class TraducirPantallaState extends State<TraducirPantalla> {
     await _cargarPreviaOrigen(r);
     final cfg = AjustesApi.instancia.proveedor;
     if (!cfg.valido) {
-      setState(() => _estado =
-          'Configurá la API key y el modelo de tu proveedor en Ajustes');
+      setState(() => _estado = t('traducir.configura_api'));
       return;
     }
     // Default destination: next to the input, with the target language
@@ -204,7 +217,7 @@ class TraducirPantallaState extends State<TraducirPantalla> {
       _progreso = null;
       _validacion = null;
       _inicioCorrida = null;
-      _estado = 'Traduciendo…';
+      _estado = t('traducir.traduciendo');
     });
     try {
       final n = await traductor.ejecutar(
@@ -228,12 +241,14 @@ class TraducirPantallaState extends State<TraducirPantalla> {
       await _cargarPreviaDestino();
       if (mounted) {
         setState(() => _estado = _cancelar
-            ? 'Cancelado: lo hecho quedó guardado'
-            : 'Listo: $n filas nuevas en $_salida');
+            ? t('traducir.cancelado_guardado')
+            : t('traducir.listo_filas', {'n': n, 'salida': _salida}));
       }
       if (Platform.isAndroid && mounted) await _exportar(_salida);
     } catch (e) {
-      if (mounted) setState(() => _estado = 'ERROR: $e');
+      if (mounted) {
+        setState(() => _estado = t('traducir.error', {'error': e}));
+      }
     } finally {
       proveedor.cerrar();
       if (mounted) {
@@ -251,14 +266,12 @@ class TraducirPantallaState extends State<TraducirPantalla> {
   Future<void> _traducirSimple() async {
     final texto = _textoSimple.text.trim();
     if (texto.isEmpty) {
-      setState(() => _errorSimple = 'Escribí algo para traducir.');
+      setState(() => _errorSimple = t('traducir.escribi_algo'));
       return;
     }
     final cfg = AjustesApi.instancia.proveedor;
     if (!cfg.valido) {
-      setState(() => _errorSimple =
-          'No hay modelo válido: cargá endpoint, modelo y API key en '
-          'Ajustes, o elegí el modelo en Generar → Crear.');
+      setState(() => _errorSimple = t('traducir.sin_modelo_valido'));
       return;
     }
     final proveedor = ProveedorOpenAI(cfg);
@@ -281,7 +294,10 @@ class TraducirPantallaState extends State<TraducirPantalla> {
       ], temperatura: 0.2);
       if (mounted) setState(() => _resultadoSimple.text = r.trim());
     } catch (e) {
-      if (mounted) setState(() => _errorSimple = 'ERROR traduciendo: $e');
+      if (mounted) {
+        setState(() =>
+            _errorSimple = t('traducir.error_traduciendo', {'error': e}));
+      }
     } finally {
       proveedor.cerrar();
       if (mounted) setState(() => _traduciendoSimple = false);
@@ -290,7 +306,7 @@ class TraducirPantallaState extends State<TraducirPantalla> {
 
   Future<void> _retrotraducir() async {
     if (_entrada == null) {
-      setState(() => _estado = 'Primero traducí un archivo');
+      setState(() => _estado = t('traducir.primero_traduci'));
       return;
     }
     final cfg = AjustesApi.instancia.proveedor;
@@ -299,7 +315,7 @@ class TraducirPantallaState extends State<TraducirPantalla> {
     final traductor = TraductorDataset(proveedor);
     setState(() {
       _corriendo = true;
-      _estado = 'Retrotraduciendo 10 muestras…';
+      _estado = t('traducir.retrotraduciendo');
     });
     try {
       final r = await traductor.retrotraducir(
@@ -313,12 +329,14 @@ class TraducirPantallaState extends State<TraducirPantalla> {
       if (mounted) {
         setState(() {
           _validacion = r;
-          _estado = 'Similitud media: '
-              '${(r.similitudMedia * 100).toStringAsFixed(1)}%';
+          _estado = t('traducir.similitud_media',
+              {'pct': (r.similitudMedia * 100).toStringAsFixed(1)});
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _estado = 'ERROR: $e');
+      if (mounted) {
+        setState(() => _estado = t('traducir.error', {'error': e}));
+      }
     } finally {
       proveedor.cerrar();
       if (mounted) setState(() => _corriendo = false);
@@ -328,21 +346,21 @@ class TraducirPantallaState extends State<TraducirPantalla> {
   String get _detalleProgreso {
     final p = _progreso;
     if (p == null) {
-      return _totalOrigen == 0
-          ? '0 / 0 completados'
-          : '0 / $_totalOrigen completados';
+      return t('traducir.completados', {'hechas': 0, 'total': _totalOrigen});
     }
-    var detalle = '${p.hechas} / ${p.total} completados';
+    var detalle =
+        t('traducir.completados', {'hechas': p.hechas, 'total': p.total});
     final inicio = _inicioCorrida;
     if (inicio != null && p.hechas > _hechasAlInicio) {
       final segundos = DateTime.now().difference(inicio).inMilliseconds / 1000;
       if (segundos > 0) {
         final vel = (p.hechas - _hechasAlInicio) / segundos;
-        detalle += ' • Velocidad: ~${vel.toStringAsFixed(1)} fila/s';
+        detalle +=
+            t('traducir.velocidad', {'vel': vel.toStringAsFixed(1)});
         if (vel > 0 && p.hechas < p.total) {
           final resta = ((p.total - p.hechas) / vel).round();
-          detalle +=
-              ' • Tiempo estimado restante: ${resta ~/ 60} min ${resta % 60} s';
+          detalle += t('traducir.tiempo_restante',
+              {'min': resta ~/ 60, 'seg': resta % 60});
         }
       }
     }
@@ -368,7 +386,8 @@ class TraducirPantallaState extends State<TraducirPantalla> {
           items: [
             for (final e in _idiomas.entries)
               DropdownMenuItem(
-                  value: e.key, child: Text('${e.value} (${e.key})')),
+                  value: e.key,
+                  child: Text('${_idiomaVisible(e.key)} (${e.key})')),
           ],
           onChanged: _corriendo
               ? null
@@ -456,11 +475,11 @@ class TraducirPantallaState extends State<TraducirPantalla> {
         controller: _scroll,
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
         children: [
-          const Text('Traducir dataset',
-              style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
+          Text(t('traducir.titulo'),
+              style:
+                  const TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
-          Text(
-              'Traduce tu conjunto de datos de forma automática, fila por fila.',
+          Text(t('traducir.subtitulo'),
               style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
           const SizedBox(height: 16),
           if (!AjustesApi.instancia.proveedor.valido) ...[
@@ -475,8 +494,7 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Traducir solo funciona con IA: no tenés API configurada. '
-                    'Cargá la API key y el modelo de tu proveedor en Ajustes.',
+                    t('traducir.sin_api'),
                     style: TextStyle(color: cs.onErrorContainer),
                   ),
                 ),
@@ -493,11 +511,11 @@ class TraducirPantallaState extends State<TraducirPantalla> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('Desde:  '),
+                  Text(t('traducir.desde')),
                   _selectorIdioma(_origen, (v) => _cambiarIdiomas(origen: v)),
                 ]),
                 IconButton.filled(
-                  tooltip: 'Intercambiar idiomas',
+                  tooltip: t('traducir.intercambiar'),
                   style: IconButton.styleFrom(backgroundColor: _azul),
                   onPressed: _corriendo
                       ? null
@@ -507,12 +525,14 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                       const Icon(Icons.swap_horiz_rounded, color: Colors.white),
                 ),
                 Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('A:  '),
+                  Text(t('traducir.a')),
                   _selectorIdioma(_destino, (v) => _cambiarIdiomas(destino: v)),
                 ]),
                 Text(
-                  'Modelo: ${modelo.isEmpty ? 'sin modelo definido' : modelo}'
-                  ' • Temperatura: 0.2',
+                  t('traducir.modelo_temp', {
+                    'modelo':
+                        modelo.isEmpty ? t('traducir.sin_modelo') : modelo,
+                  }),
                   style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
                 ),
               ],
@@ -530,13 +550,16 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                 Icon(Icons.chat_bubble_outline_rounded,
                     size: 20, color: cs.onSurfaceVariant),
                 const SizedBox(width: 8),
-                const Text('Traducción simple',
-                    style:
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                Text(t('traducir.tab_simple'),
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold)),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Modelo: ${modelo.isEmpty ? 'sin modelo definido' : modelo}',
+                    t('traducir.modelo', {
+                      'modelo':
+                          modelo.isEmpty ? t('traducir.sin_modelo') : modelo,
+                    }),
                     style:
                         TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
                   ),
@@ -554,8 +577,8 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                         maxLines: 8,
                         style: const TextStyle(fontSize: 15),
                         decoration: InputDecoration(
-                          labelText:
-                              'Escribí para traducir (${_idiomas[_origen]})',
+                          labelText: t('traducir.escribi_label',
+                              {'idioma': _idiomaVisible(_origen)}),
                           alignLabelWithHint: true,
                           border: const OutlineInputBorder(),
                         ),
@@ -568,8 +591,9 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                         onPressed:
                             _traduciendoSimple ? null : _traducirSimple,
                         icon: const Icon(Icons.translate_rounded, size: 18),
-                        label: Text(
-                            _traduciendoSimple ? 'Traduciendo…' : 'Traducir'),
+                        label: Text(_traduciendoSimple
+                            ? t('traducir.traduciendo')
+                            : t('traducir.traducir_boton')),
                       ),
                     ]);
                 final derecha = Column(
@@ -582,7 +606,8 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                         maxLines: 8,
                         style: const TextStyle(fontSize: 15),
                         decoration: InputDecoration(
-                          labelText: 'Traducción (${_idiomas[_destino]})',
+                          labelText: t('traducir.traduccion_label',
+                              {'idioma': _idiomaVisible(_destino)}),
                           alignLabelWithHint: true,
                           border: const OutlineInputBorder(),
                         ),
@@ -596,14 +621,14 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                                     text: _resultadoSimple.text));
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
+                                    SnackBar(
                                         content:
-                                            Text('Traducción copiada')),
+                                            Text(t('traducir.traduccion_copiada'))),
                                   );
                                 }
                               },
                         icon: const Icon(Icons.copy_rounded, size: 18),
-                        label: const Text('Copiar'),
+                        label: Text(t('comun.copiar')),
                       ),
                     ]);
                 if (c.maxWidth < 720) {
@@ -640,7 +665,7 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                   backgroundColor: _azul, foregroundColor: Colors.white),
               onPressed: _corriendo ? null : _traducir,
               icon: const Icon(Icons.translate_rounded),
-              label: const Text('Elegir JSONL y traducir'),
+              label: Text(t('traducir.elegir_y_traducir')),
             ),
           ),
           // La guía no trae campo destino ni retrotraducción: quedan
@@ -656,13 +681,11 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                   const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               leading: const Icon(Icons.save_alt_rounded, size: 20),
-              title: const Text('Archivo destino y validación',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              title: Text(t('traducir.destino_validacion'),
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w600)),
               subtitle: Text(
-                _salida.isEmpty
-                    ? 'Destino automático junto al origen · '
-                        'checkpoint: reanuda solo'
-                    : _salida,
+                _salida.isEmpty ? t('traducir.destino_automatico') : _salida,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
@@ -674,9 +697,9 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                       controller: _salidaCtrl,
                       enabled: !_corriendo,
                       onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(
-                          labelText: 'Guardar en (destino)',
-                          helperText: 'Checkpoint: reanuda por este archivo',
+                      decoration: InputDecoration(
+                          labelText: t('traducir.guardar_en_label'),
+                          helperText: t('traducir.checkpoint_helper'),
                           border: OutlineInputBorder(),
                           isDense: true),
                     ),
@@ -684,20 +707,18 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                   const SizedBox(width: 8),
                   IconButton.filledTonal(
                     tooltip: Platform.isAndroid
-                        ? 'En Android se exporta al final'
-                        : 'Elegir archivo de destino',
+                        ? t('traducir.android_exporta_tooltip')
+                        : t('traducir.elegir_destino_tooltip'),
                     onPressed:
                         _corriendo || Platform.isAndroid ? null : _elegirSalida,
                     icon: const Icon(Icons.save_alt_rounded),
                   ),
                 ]),
                 if (Platform.isAndroid)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 4),
-                    child: Text(
-                        'Android: se traduce al almacenamiento interno de la app de a '
-                        'poco (reanuda) y al terminar se exporta al destino que elijas.',
-                        style: TextStyle(fontSize: 11)),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(t('traducir.android_nota'),
+                        style: const TextStyle(fontSize: 11)),
                   ),
                 const SizedBox(height: 12),
                 Align(
@@ -705,7 +726,7 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                   child: OutlinedButton.icon(
                     onPressed: _corriendo ? null : _retrotraducir,
                     icon: const Icon(Icons.compare_arrows_rounded),
-                    label: const Text('Validar (retrotraducción)'),
+                    label: Text(t('traducir.validar_retro')),
                   ),
                 ),
               ],
@@ -715,22 +736,31 @@ class TraducirPantallaState extends State<TraducirPantalla> {
           LayoutBuilder(builder: (context, c) {
             final origen = _panel(
               icono: Icons.visibility_rounded,
-              titulo: 'Origen — ${_idiomas[_origen]}',
-              subtitulo: 'Panel origen',
+              titulo: t('traducir.panel_origen_titulo',
+                  {'idioma': _idiomaVisible(_origen)}),
+              subtitulo: t('traducir.panel_origen'),
               filas: _previaOrigen,
-              vacio: 'Sin archivo cargado: elegí un JSONL para ver '
-                  'acá sus primeras filas.',
-              pie: '${_previaOrigen.length} / $_totalOrigen filas cargadas',
+              vacio: t('traducir.panel_origen_vacio'),
+              pie: t('traducir.filas_cargadas',
+                  {'n': _previaOrigen.length, 'total': _totalOrigen}),
               destino: false,
             );
             final destino = _panel(
               icono: Icons.auto_awesome_rounded,
-              titulo: 'Destino — ${_idiomas[_destino]}',
-              subtitulo: 'Panel destino',
+              titulo: t('traducir.panel_destino_titulo',
+                  {'idioma': _idiomaVisible(_destino)}),
+              subtitulo: t('traducir.panel_destino'),
               filas: _previaDestino,
-              vacio: 'Todavía no hay filas traducidas.',
-              pie: '$hechas / ${p?.total ?? _totalOrigen} traducidas'
-                  '${_corriendo ? (_pausado ? ' • En pausa' : ' • En progreso…') : ''}',
+              vacio: t('traducir.panel_destino_vacio'),
+              pie: t('traducir.traducidas', {
+                'hechas': hechas,
+                'total': p?.total ?? _totalOrigen,
+                'extra': _corriendo
+                    ? (_pausado
+                        ? t('traducir.en_pausa_extra')
+                        : t('traducir.en_progreso_extra'))
+                    : '',
+              }),
               destino: true,
             );
             if (c.maxWidth < 720) {
@@ -753,10 +783,10 @@ class TraducirPantallaState extends State<TraducirPantalla> {
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const Expanded(
-                  child: Text('Progreso de traducción',
-                      style:
-                          TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                Expanded(
+                  child: Text(t('traducir.progreso_titulo'),
+                      style: const TextStyle(
+                          fontSize: 22, fontWeight: FontWeight.bold)),
                 ),
                 Text('$porcentaje%',
                     style: const TextStyle(
@@ -783,14 +813,15 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                         ? () => setState(() {
                               _pausado = !_pausado;
                               _estado = _pausado
-                                  ? 'En pausa: lo hecho quedó guardado'
-                                  : 'Traduciendo…';
+                                  ? t('traducir.en_pausa_estado')
+                                  : t('traducir.traduciendo');
                             })
                         : null,
                     icon: Icon(_pausado
                         ? Icons.play_arrow_rounded
                         : Icons.pause_rounded),
-                    label: Text(_pausado ? 'Reanudar' : 'Pausar traducción'),
+                    label: Text(
+                        _pausado ? t('traducir.reanudar') : t('traducir.pausar')),
                   ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
@@ -799,7 +830,7 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                         ? () => setState(() => _cancelar = true)
                         : null,
                     icon: const Icon(Icons.power_settings_new_rounded),
-                    label: const Text('Cancelar'),
+                    label: Text(t('comun.cancelar')),
                   ),
                 ],
               ),
@@ -813,14 +844,19 @@ class TraducirPantallaState extends State<TraducirPantalla> {
                     _corriendo ? const Color(0xFF3FA46A) : cs.onSurfaceVariant),
             const SizedBox(width: 6),
             Expanded(
-                child: Text('Estado: $_estado',
+                child: Text(
+                    t('traducir.estado',
+                        {'estado': _estado ?? t('traducir.estado_inicial')}),
                     style: const TextStyle(fontSize: 12))),
           ]),
           if (_validacion != null) ...[
             const SizedBox(height: 8),
             for (final m in _validacion!.muestras)
               Text(
-                  'muestra ${m.indice}: ${(m.puntaje * 100).toStringAsFixed(1)}%',
+                  t('traducir.muestra', {
+                    'indice': m.indice,
+                    'pct': (m.puntaje * 100).toStringAsFixed(1),
+                  }),
                   style:
                       const TextStyle(fontSize: 11, fontFamily: 'monospace')),
           ],

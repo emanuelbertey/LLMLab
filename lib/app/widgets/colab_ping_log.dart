@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/colab_service.dart';
+import '../i18n.dart';
 
 /// Ventana con el detalle de pings de Colab. La pestaña y el diálogo
 /// solo muestran el contador acumulado; el log completo vive acá y
@@ -14,7 +15,7 @@ Future<void> showColabPingLog(BuildContext context) {
         final svc = ColabService();
         final log = svc.pingLog.reversed.toList();
         return AlertDialog(
-          title: const Text('Log de pings de Colab'),
+          title: Text(t('colab.log_pings_titulo')),
           content: SizedBox(
             width: 520,
             height: 380,
@@ -22,9 +23,14 @@ Future<void> showColabPingLog(BuildContext context) {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Pings acumulados: ${svc.pingsTotales}'
-                  '${svc.ultimoPingHora != null ? ' · último ${svc.ultimoPingHora} ok' : ''}'
-                  '${svc.activeEndpoint != null ? '\nSesión: ${svc.activeEndpoint}' : ''}',
+                  t('colab.pings_acumulados', {'n': svc.pingsTotales}) +
+                      (svc.ultimoPingHora != null
+                          ? t('colab.ultimo_ping', {'hora': svc.ultimoPingHora})
+                          : '') +
+                      (svc.activeEndpoint != null
+                          ? t('colab.sesion_actual',
+                              {'sesion': svc.activeEndpoint})
+                          : ''),
                   style: const TextStyle(fontSize: 13),
                 ),
                 if (svc.espejoDart.isNotEmpty)
@@ -43,8 +49,8 @@ Future<void> showColabPingLog(BuildContext context) {
                 const Divider(height: 20),
                 Expanded(
                   child: log.isEmpty
-                      ? const Text('Todavía no hay pings registrados.',
-                          style: TextStyle(fontSize: 13))
+                      ? Text(t('colab.sin_pings'),
+                          style: const TextStyle(fontSize: 13))
                       : ListView.builder(
                           itemCount: log.length,
                           itemBuilder: (_, i) => Padding(
@@ -61,7 +67,7 @@ Future<void> showColabPingLog(BuildContext context) {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cerrar'),
+              child: Text(t('comun.cerrar')),
             ),
           ],
         );

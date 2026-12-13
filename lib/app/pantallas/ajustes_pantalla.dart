@@ -9,6 +9,7 @@ import '../../core/notificaciones/notificador.dart';
 import '../../services/app_db.dart';
 import '../../services/settings.dart';
 import '../ajustes_api.dart';
+import '../i18n.dart';
 import '../widgets/barra_superior.dart';
 
 class AjustesPantalla extends StatefulWidget {
@@ -49,18 +50,17 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     cambios.value++;
     if (_scroll.hasClients) {
       _scroll.animateTo(offset.clamp(0, _scroll.position.maxScrollExtent),
-          duration: const Duration(milliseconds: 350),
-          curve: Curves.easeOut);
+          duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
     }
   }
 
   Widget encabezado(BuildContext context) => BarraSuperiorSeccion(
-        seccion: 'Ajustes',
+        seccion: t('app.seccion_ajustes'),
         pestanas: [
-          ('Proveedores', _pestana == 0, () => _irA(0, 0)),
-          ('Kaggle', _pestana == 1, () => _irA(1, 1150)),
-          ('Colab', _pestana == 2, () => _irA(2, 1550)),
-          ('Tema', _pestana == 3, () => _irA(3, 1950)),
+          (t('ajustes.pestana_proveedores'), _pestana == 0, () => _irA(0, 0)),
+          (t('app.seccion_kaggle'), _pestana == 1, () => _irA(1, 1150)),
+          (t('app.seccion_colab'), _pestana == 2, () => _irA(2, 1550)),
+          (t('ajustes.pestana_tema'), _pestana == 3, () => _irA(3, 1950)),
         ],
       );
 
@@ -132,23 +132,15 @@ class AjustesPantallaState extends State<AjustesPantalla> {
           'https://openrouter.ai/api/v1',
           Icons.hub_outlined,
           const Color(0xFF7C6BD9),
-          'Una clave de OpenRouter permite usar múltiples modelos. '
-              'Seleccioná el modelo activo a continuación.',
-          [
-            for (final p in _a.perfiles)
-              if (es(p, 'openrouter.ai')) p
-          ]),
-      _Proveedor(
-          'Groq',
-          'https://api.groq.com/openai/v1',
-          Icons.bolt_rounded,
-          const Color(0xFF3FA46A),
-          'Groq ofrece inferencia ultrarrápida para modelos compatibles. '
-              'Seleccioná el modelo activo a continuación.',
-          [
-            for (final p in _a.perfiles)
-              if (es(p, 'groq.com')) p
-          ]),
+          t('ajustes.info_openrouter'), [
+        for (final p in _a.perfiles)
+          if (es(p, 'openrouter.ai')) p
+      ]),
+      _Proveedor('Groq', 'https://api.groq.com/openai/v1', Icons.bolt_rounded,
+          const Color(0xFF3FA46A), t('ajustes.info_groq'), [
+        for (final p in _a.perfiles)
+          if (es(p, 'groq.com')) p
+      ]),
     ];
     final otros = <String, List<PerfilModelo>>{};
     for (final p in _a.perfiles) {
@@ -164,8 +156,7 @@ class AjustesPantallaState extends State<AjustesPantalla> {
           e.key,
           Icons.api_rounded,
           const Color(0xFF4C8DFF),
-          'Una clave de este proveedor permite usar múltiples modelos. '
-          'Seleccioná el modelo activo a continuación.',
+          t('ajustes.info_proveedor'),
           e.value));
     }
     return lista;
@@ -175,8 +166,9 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     final v = _ctrlClave(prov).text.trim();
     if (v.isEmpty) {
       _avisar(prov.clave.isEmpty
-          ? 'Falta la clave de ${prov.nombre}: pegala y tocá Guardar'
-          : 'La clave de ${prov.nombre} ya está guardada (${_mask(prov.clave)})');
+          ? t('ajustes.falta_clave', {'nombre': prov.nombre})
+          : t('ajustes.clave_ya_guardada',
+              {'nombre': prov.nombre, 'mask': _mask(prov.clave)}));
       return;
     }
     if (prov.perfiles.isEmpty) {
@@ -198,12 +190,14 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     try {
       await _a.guardar();
     } catch (e) {
-      _avisar('No se pudo guardar la clave de ${prov.nombre}: $e');
+      _avisar(t(
+          'ajustes.no_guardar_clave_de', {'nombre': prov.nombre, 'error': e}));
       return;
     }
     if (mounted) {
       _ctrlClave(prov).clear();
-      _avisar('Guardado: clave de ${prov.nombre} (${_mask(v)})');
+      _avisar(t('ajustes.guardado_clave_de',
+          {'nombre': prov.nombre, 'mask': _mask(v)}));
     }
   }
 
@@ -212,8 +206,9 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     await _a.guardar();
     if (mounted) {
       _avisar(p.modelo.isEmpty
-          ? 'Modelo activo sin nombre: completalo con el lápiz'
-          : 'Guardado: modelo activo ${p.nombre} / ${p.modelo}');
+          ? t('ajustes.modelo_activo_sin_nombre')
+          : t('ajustes.guardado_modelo_activo',
+              {'nombre': p.nombre, 'modelo': p.modelo}));
     }
   }
 
@@ -231,10 +226,10 @@ class AjustesPantallaState extends State<AjustesPantalla> {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar')),
+              child: Text(t('comun.cancelar'))),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar')),
+              child: Text(t('comun.guardar'))),
         ],
       ),
     );
@@ -244,8 +239,9 @@ class AjustesPantallaState extends State<AjustesPantalla> {
   }
 
   Future<void> _agregarModelo(_Proveedor prov) async {
-    final modelo = await _pedirTexto('Agregar modelo con esta key', 'Modelo',
-        pista: 'ej. llama-3.3-70b-versatile');
+    final modelo = await _pedirTexto(
+        t('ajustes.agregar_modelo_key'), t('ajustes.modelo'),
+        pista: t('ajustes.ej_modelo'));
     if (modelo == null || modelo.isEmpty || !mounted) return;
     final p = PerfilModelo(
         id: 'm${DateTime.now().millisecondsSinceEpoch}',
@@ -258,18 +254,21 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     await _a.guardar();
     if (mounted) {
       _avisar(prov.clave.isEmpty
-          ? 'Guardado: modelo $modelo en ${prov.nombre}, falta su clave'
-          : 'Guardado: modelo $modelo en ${prov.nombre} y activo');
+          ? t('ajustes.guardado_modelo_en_sin_clave',
+              {'modelo': modelo, 'nombre': prov.nombre})
+          : t('ajustes.guardado_modelo_en_activo',
+              {'modelo': modelo, 'nombre': prov.nombre}));
     }
   }
 
   Future<void> _editarModelo(PerfilModelo p) async {
-    final modelo =
-        await _pedirTexto('Editar modelo', 'Modelo', inicial: p.modelo);
+    final modelo = await _pedirTexto(
+        t('ajustes.editar_modelo'), t('ajustes.modelo'),
+        inicial: p.modelo);
     if (modelo == null || !mounted) return;
     p.modelo = modelo;
     await _a.guardar();
-    if (mounted) _avisar('Guardado: modelo $modelo');
+    if (mounted) _avisar(t('ajustes.guardado_modelo', {'modelo': modelo}));
   }
 
   Future<void> _borrarModelo(PerfilModelo p) async {
@@ -277,7 +276,7 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     _a.perfiles.remove(p);
     if (_a.perfilActivoId == p.id) _a.perfilActivoId = _a.perfiles.first.id;
     await _a.guardar();
-    if (mounted) _avisar('Guardado: modelo eliminado');
+    if (mounted) _avisar(t('ajustes.guardado_modelo_eliminado'));
   }
 
   Future<void> _agregarApi() async {
@@ -288,39 +287,41 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Agregar API'),
+        title: Text(t('ajustes.agregar_api')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
               controller: nombreC,
               autofocus: true,
-              decoration: const InputDecoration(
-                  labelText: 'Nombre del proveedor', hintText: 'ej. Ollama')),
+              decoration: InputDecoration(
+                  labelText: t('ajustes.nombre_proveedor'),
+                  hintText: t('ajustes.ej_ollama'))),
           TextField(
               controller: baseC,
-              decoration: const InputDecoration(
-                  labelText: 'Base URL', hintText: 'https://…/v1')),
+              decoration: InputDecoration(
+                  labelText: t('ajustes.base_url'), hintText: 'https://…/v1')),
           TextField(
               controller: claveC,
               obscureText: true,
-              decoration: const InputDecoration(labelText: 'Clave de API')),
+              decoration:
+                  InputDecoration(labelText: t('ajustes.clave_api_campo'))),
           TextField(
               controller: modeloC,
-              decoration: const InputDecoration(labelText: 'Modelo')),
+              decoration: InputDecoration(labelText: t('ajustes.modelo'))),
         ]),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar')),
+              child: Text(t('comun.cancelar'))),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar')),
+              child: Text(t('comun.guardar'))),
         ],
       ),
     );
     if (ok == true && mounted) {
       final base = baseC.text.trim();
       if (base.isEmpty) {
-        _avisar('Falta la base URL del proveedor: no se guardó');
+        _avisar(t('ajustes.falta_base_url'));
       } else {
         final clave = claveC.text.trim();
         final p = PerfilModelo(
@@ -334,8 +335,10 @@ class AjustesPantallaState extends State<AjustesPantalla> {
         if (clave.isNotEmpty) _a.agregarClave(clave, nombre: p.nombre);
         await _a.guardar();
         if (mounted) {
-          _avisar('Guardado: API ${p.nombre}'
-              '${p.modelo.isEmpty ? '' : ' / ${p.modelo}'}');
+          _avisar(p.modelo.isEmpty
+              ? t('ajustes.guardado_api', {'nombre': p.nombre})
+              : t('ajustes.guardado_api_modelo',
+                  {'nombre': p.nombre, 'modelo': p.modelo}));
         }
       }
     }
@@ -362,8 +365,7 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     );
     setState(() {
       _a.perfiles.add(p);
-      _estado = 'Modelo añadido a la clave ${_mask(c.valor)}: '
-          'completá su nombre con el lápiz.';
+      _estado = t('ajustes.modelo_anadido_clave', {'mask': _mask(c.valor)});
     });
   }
 
@@ -373,24 +375,25 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Editar clave'),
+        title: Text(t('ajustes.editar_clave')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
               controller: nombreC,
               decoration:
-                  const InputDecoration(labelText: 'Nombre (opcional)')),
+                  InputDecoration(labelText: t('ajustes.nombre_opcional'))),
           TextField(
               controller: valorC,
               obscureText: true,
-              decoration: const InputDecoration(labelText: 'Clave API')),
+              decoration:
+                  InputDecoration(labelText: t('ajustes.clave_api_sin_de'))),
         ]),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancelar')),
+              child: Text(t('comun.cancelar'))),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Guardar')),
+              child: Text(t('comun.guardar'))),
         ],
       ),
     );
@@ -399,9 +402,10 @@ class AjustesPantallaState extends State<AjustesPantalla> {
           () => _a.editarClave(c.id, nombre: nombreC.text, valor: valorC.text));
       try {
         await _a.guardar();
-        _avisar('Guardado: clave ${c.nombre.isEmpty ? _mask(c.valor) : c.nombre}');
+        _avisar(t('ajustes.guardado_clave',
+            {'nombre': c.nombre.isEmpty ? _mask(c.valor) : c.nombre}));
       } catch (e) {
-        _avisar('No se pudo guardar la clave: $e');
+        _avisar(t('ajustes.no_guardar_clave', {'error': e}));
       }
     }
     nombreC.dispose();
@@ -415,11 +419,11 @@ class AjustesPantallaState extends State<AjustesPantalla> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             title: Text(c.nombre.isEmpty ? _mask(c.valor) : c.nombre),
-            subtitle: const Text('sin proveedor asignado'),
+            subtitle: Text(t('ajustes.sin_proveedor_asignado')),
           ),
           ListTile(
             leading: const Icon(Icons.add_circle_outline_rounded),
-            title: const Text('Añadir modelo a esta clave'),
+            title: Text(t('ajustes.anadir_modelo_clave')),
             onTap: () {
               Navigator.pop(ctx);
               _crearModeloConClave(c);
@@ -427,7 +431,7 @@ class AjustesPantallaState extends State<AjustesPantalla> {
           ),
           ListTile(
             leading: const Icon(Icons.edit_rounded),
-            title: const Text('Editar clave'),
+            title: Text(t('ajustes.editar_clave')),
             onTap: () {
               Navigator.pop(ctx);
               _editarClave(c);
@@ -436,13 +440,13 @@ class AjustesPantallaState extends State<AjustesPantalla> {
           ListTile(
             leading: const Icon(Icons.delete_outline_rounded,
                 color: Colors.redAccent),
-            title: const Text('Borrar clave',
-                style: TextStyle(color: Colors.redAccent)),
+            title: Text(t('ajustes.borrar_clave'),
+                style: const TextStyle(color: Colors.redAccent)),
             onTap: () {
               Navigator.pop(ctx);
               setState(() {
                 _a.borrarClave(c.id);
-                _estado = 'Clave borrada';
+                _estado = t('ajustes.clave_borrada');
               });
             },
           ),
@@ -454,15 +458,15 @@ class AjustesPantallaState extends State<AjustesPantalla> {
   Future<void> _guardarHf() async {
     final token = _hfToken.text.trim();
     if (token.isEmpty) {
-      _avisar('Falta el token de Hugging Face: no se guardó');
+      _avisar(t('ajustes.falta_token_hf'));
       return;
     }
     AjustesApi.instancia.hfToken = token;
     try {
       await AjustesApi.instancia.guardar();
-      _avisar('Guardado: token de Hugging Face');
+      _avisar(t('ajustes.guardado_token_hf'));
     } catch (e) {
-      _avisar('No se pudo guardar el token de Hugging Face: $e');
+      _avisar(t('ajustes.no_guardar_token_hf', {'error': e}));
     }
   }
 
@@ -470,8 +474,9 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     final usuario = _kaggleUser.text.trim();
     final clave = _kaggleKey.text.trim();
     if (usuario.isEmpty || clave.isEmpty) {
-      _avisar('Falta ${usuario.isEmpty ? 'el usuario' : 'la API key'} '
-          'de Kaggle: no se guardó');
+      _avisar(usuario.isEmpty
+          ? t('ajustes.falta_usuario_kaggle')
+          : t('ajustes.falta_key_kaggle'));
       return;
     }
     AjustesApi.instancia
@@ -479,9 +484,9 @@ class AjustesPantallaState extends State<AjustesPantalla> {
       ..kaggleKey = clave;
     try {
       await AjustesApi.instancia.guardar();
-      _avisar('Guardado: Kaggle ($usuario)');
+      _avisar(t('ajustes.guardado_kaggle', {'usuario': usuario}));
     } catch (e) {
-      _avisar('No se pudo guardar Kaggle: $e');
+      _avisar(t('ajustes.no_guardar_kaggle', {'error': e}));
     }
   }
 
@@ -493,9 +498,7 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     final id = _colabId.text.trim();
     final secret = _colabSecret.text.trim();
     if (id.isEmpty != secret.isEmpty) {
-      _avisar(
-          'Colab necesita Client ID y secret juntos (o los dos vacíos): '
-          'no se guardó');
+      _avisar(t('ajustes.colab_juntos'));
       return;
     }
     Settings.instance
@@ -504,10 +507,10 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     try {
       await Settings.instance.save();
       _avisar(id.isEmpty
-          ? 'Guardado: llaves de Colab borradas'
-          : 'Guardado: Colab (secret ${_mask(secret)})');
+          ? t('ajustes.guardado_colab_borradas')
+          : t('ajustes.guardado_colab', {'mask': _mask(secret)}));
     } catch (e) {
-      _avisar('No se pudo guardar Colab: $e');
+      _avisar(t('ajustes.no_guardar_colab', {'error': e}));
     }
   }
 
@@ -522,7 +525,7 @@ class AjustesPantallaState extends State<AjustesPantalla> {
         child: InkWell(
           onTap: () async {
             await s.setTema(valor);
-            _avisar('Guardado: tema $titulo');
+            _avisar(t('ajustes.guardado_tema', {'tema': titulo}));
           },
           borderRadius: BorderRadius.circular(12),
           child: Container(
@@ -559,30 +562,52 @@ class AjustesPantallaState extends State<AjustesPantalla> {
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Tema',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
+      Text(t('ajustes.pestana_tema'),
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
       const SizedBox(height: 2),
-      const Text('Apariencia de la interfaz', style: TextStyle(fontSize: 13)),
+      Text(t('ajustes.tema_apariencia'), style: const TextStyle(fontSize: 13)),
       const SizedBox(height: 10),
       Row(children: [
-        tarjeta('oscuro', 'Oscuro', 'Tema oscuro (actual)',
-            Icons.dark_mode_outlined),
+        tarjeta('oscuro', t('ajustes.tema_oscuro'),
+            t('ajustes.tema_oscuro_detalle'), Icons.dark_mode_outlined),
         const SizedBox(width: 12),
-        tarjeta('claro', 'Claro', 'Tema claro', Icons.light_mode_outlined),
+        tarjeta('claro', t('ajustes.tema_claro'),
+            t('ajustes.tema_claro_detalle'), Icons.light_mode_outlined),
       ]),
       const SizedBox(height: 8),
       Wrap(spacing: 8, children: [
         ChoiceChip(
-          label: const Text('Sistema'),
+          label: Text(t('ajustes.tema_sistema')),
           selected: s.tema == 'sistema',
           onSelected: (_) => s.setTema('sistema'),
         ),
         OutlinedButton.icon(
-          onPressed: () =>
-              Notificador.crear().mostrar('lmmlab', 'Notificación de prueba'),
+          onPressed: () => Notificador.crear()
+              .mostrar('lmmlab', t('ajustes.notificacion_prueba')),
           icon: const Icon(Icons.notifications_active_rounded, size: 18),
-          label: const Text('Probar notificación'),
+          label: Text(t('ajustes.probar_notificacion')),
         ),
+      ]),
+      const SizedBox(height: 20),
+      Text(t('ajustes.idioma'),
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
+      const SizedBox(height: 2),
+      Text(t('ajustes.idioma_detalle'), style: const TextStyle(fontSize: 13)),
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, children: [
+        for (final (codigo, clave) in [
+          ('es', 'ajustes.idioma_espanol'),
+          ('en', 'ajustes.idioma_ingles'),
+        ])
+          ChoiceChip(
+            label: Text(t(clave)),
+            selected: I18n.instance.idioma == codigo,
+            onSelected: (_) async {
+              await I18n.instance.setIdioma(codigo);
+              cambios.value++;
+              _avisar(t('ajustes.guardado_idioma', {'idioma': t(clave)}));
+            },
+          ),
       ]),
     ]);
   }
@@ -599,15 +624,17 @@ class AjustesPantallaState extends State<AjustesPantalla> {
       db.dispose();
     } catch (e) {
       AppDb.rutaAlterna = anterior;
-      if (mounted) setState(() => _estado = 'Ese SQL no abre: $e');
+      if (mounted) {
+        setState(() => _estado = t('ajustes.sql_no_abre', {'error': e}));
+      }
       return;
     }
     Settings.instance.sqlCuentaRuta = ruta;
     await Settings.instance.save();
     if (mounted) {
       setState(() => _estado = ruta.isEmpty
-          ? 'SQL de cuenta: el de la app'
-          : 'SQL de cuenta: $ruta');
+          ? t('ajustes.sql_cuenta_app')
+          : t('ajustes.sql_cuenta_ruta', {'ruta': ruta}));
     }
   }
 
@@ -626,14 +653,16 @@ class AjustesPantallaState extends State<AjustesPantalla> {
   Future<void> _elegirSql() async {
     try {
       final r = await FilePicker.platform.pickFiles(
-        dialogTitle: 'Elegí el SQL de cuenta',
+        dialogTitle: t('ajustes.elegi_sql_cuenta'),
         type: FileType.any,
       );
       final ruta = r?.files.single.path;
       if (ruta == null) return;
       await _aplicarSql(await _rutaEstable(ruta));
     } catch (e) {
-      if (mounted) setState(() => _estado = 'No se pudo elegir: $e');
+      if (mounted) {
+        setState(() => _estado = t('ajustes.no_elegir', {'error': e}));
+      }
     }
   }
 
@@ -651,31 +680,31 @@ class AjustesPantallaState extends State<AjustesPantalla> {
         final origen = await AppDb.rutaDb();
         final bytes = Uint8List.fromList(await File(origen).readAsBytes());
         final destino = await FilePicker.platform.saveFile(
-          dialogTitle: 'Guardar copia en Descargas, Documentos…',
+          dialogTitle: t('ajustes.guardar_copia_en'),
           fileName: nombre,
           bytes: bytes,
         );
         if (destino == null) return;
-        if (mounted) setState(() => _estado = 'Copia guardada');
+        if (mounted) setState(() => _estado = t('ajustes.copia_guardada'));
         return;
       }
 
       final donde = await showDialog<String>(
         context: context,
         builder: (ctx) => SimpleDialog(
-          title: const Text('Copiar mi SQL a…'),
+          title: Text(t('ajustes.copiar_sql_a')),
           children: [
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx, 'descargas'),
-              child: const Text('Descargas'),
+              child: Text(t('ajustes.descargas')),
             ),
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx, 'documentos'),
-              child: const Text('Documentos'),
+              child: Text(t('ajustes.documentos')),
             ),
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx, 'otra'),
-              child: const Text('Otra carpeta…'),
+              child: Text(t('ajustes.otra_carpeta')),
             ),
           ],
         ),
@@ -689,27 +718,33 @@ class AjustesPantallaState extends State<AjustesPantalla> {
         carpeta = (await getApplicationDocumentsDirectory()).path;
       } else {
         carpeta = await FilePicker.platform.getDirectoryPath(
-          dialogTitle: 'Elegí la carpeta',
+          dialogTitle: t('ajustes.elegi_carpeta'),
         );
       }
       if (carpeta == null) return;
 
       final destino =
           await AppDb.copiarA('$carpeta${Platform.pathSeparator}$nombre');
-      if (mounted) setState(() => _estado = 'Copia en $destino');
+      if (mounted) {
+        setState(() => _estado = t('ajustes.copia_en', {'ruta': destino}));
+      }
     } catch (e) {
-      if (mounted) setState(() => _estado = 'No se pudo copiar: $e');
+      if (mounted) {
+        setState(() => _estado = t('ajustes.no_copiar', {'error': e}));
+      }
     }
   }
 
   Widget _seccionSql() {
     final ruta = AppDb.rutaAlterna.trim();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('SQL de cuenta',
-          style: TextStyle(fontWeight: FontWeight.bold)),
+      Text(t('ajustes.sql_cuenta'),
+          style: const TextStyle(fontWeight: FontWeight.bold)),
       const SizedBox(height: 4),
       Text(
-        ruta.isEmpty ? 'Abriendo: el SQL de la app' : 'Abriendo: $ruta',
+        ruta.isEmpty
+            ? t('ajustes.abriendo_sql_app')
+            : t('ajustes.abriendo_sql', {'ruta': ruta}),
         style: const TextStyle(fontSize: 12),
       ),
       const SizedBox(height: 6),
@@ -717,27 +752,26 @@ class AjustesPantallaState extends State<AjustesPantalla> {
         OutlinedButton.icon(
           onPressed: _elegirSql,
           icon: const Icon(Icons.folder_open_rounded),
-          label: const Text('Elegir otro SQL…'),
+          label: Text(t('ajustes.elegir_otro_sql')),
         ),
         if (ruta.isNotEmpty)
           TextButton.icon(
             onPressed: () => _aplicarSql(''),
             icon: const Icon(Icons.restart_alt_rounded),
-            label: const Text('Usar el de la app'),
+            label: Text(t('ajustes.usar_sql_app')),
           ),
         OutlinedButton.icon(
           onPressed: _copiarSql,
           icon: const Icon(Icons.save_alt_rounded),
-          label: const Text('Copiar mi SQL…'),
+          label: Text(t('ajustes.copiar_sql')),
         ),
       ]),
       if (Platform.isAndroid)
-        const Padding(
-          padding: EdgeInsets.only(top: 4),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
           child: Text(
-            'En Android elegís la carpeta al guardar (no pide permisos). '
-            'Un SQL elegido desde afuera se copia dentro de la app.',
-            style: TextStyle(fontSize: 11),
+            t('ajustes.sql_android_nota'),
+            style: const TextStyle(fontSize: 11),
           ),
         ),
     ]);
@@ -755,8 +789,8 @@ class AjustesPantallaState extends State<AjustesPantalla> {
             padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
-        child: const Text('Guardar',
-            style: TextStyle(fontWeight: FontWeight.bold)),
+        child: Text(t('comun.guardar'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
       );
 
   /// Tarjeta como la guía: borde fino y esquinas de 12.
@@ -823,9 +857,10 @@ class AjustesPantallaState extends State<AjustesPantalla> {
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             _encabezadoProveedor(prov),
             const SizedBox(height: 4),
-            const Padding(
-              padding: EdgeInsets.only(left: 40),
-              child: Text('Clave de API:', style: TextStyle(fontSize: 13)),
+            Padding(
+              padding: const EdgeInsets.only(left: 40),
+              child: Text(t('ajustes.clave_api'),
+                  style: const TextStyle(fontSize: 13)),
             ),
             const SizedBox(height: 6),
             Row(children: [
@@ -834,7 +869,7 @@ class AjustesPantallaState extends State<AjustesPantalla> {
                   controller: _ctrlClave(prov),
                   obscureText: true,
                   decoration: _campo(prov.clave.isEmpty
-                      ? 'Clave de ${prov.nombre}'
+                      ? t('ajustes.clave_de', {'nombre': prov.nombre})
                       : _mask(prov.clave)),
                 ),
               ),
@@ -857,11 +892,12 @@ class AjustesPantallaState extends State<AjustesPantalla> {
           padding: const EdgeInsets.all(14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Modelos disponibles con esta clave:',
-                style: TextStyle(fontSize: 14)),
+            Text(t('ajustes.modelos_disponibles'),
+                style: const TextStyle(fontSize: 14)),
             const SizedBox(height: 6),
             if (prov.perfiles.isEmpty)
-              const Text('Sin modelos todavía.', style: TextStyle(fontSize: 12))
+              Text(t('ajustes.sin_modelos'),
+                  style: const TextStyle(fontSize: 12))
             else
               for (final perfil in prov.perfiles)
                 InkWell(
@@ -879,19 +915,19 @@ class AjustesPantallaState extends State<AjustesPantalla> {
                       Expanded(
                         child: Text(
                             perfil.modelo.isEmpty
-                                ? 'Sin modelo definido'
+                                ? t('ajustes.sin_modelo_definido')
                                 : perfil.modelo,
                             style: const TextStyle(
                                 fontSize: 15, fontWeight: FontWeight.w600)),
                       ),
                       IconButton(
-                        tooltip: 'Editar modelo',
+                        tooltip: t('ajustes.editar_modelo'),
                         icon: const Icon(Icons.edit_outlined, size: 18),
                         onPressed: () => _editarModelo(perfil),
                       ),
                       if (_a.perfiles.length > 1)
                         IconButton(
-                          tooltip: 'Eliminar modelo',
+                          tooltip: t('ajustes.eliminar_modelo'),
                           icon: const Icon(Icons.delete_outline_rounded,
                               size: 18),
                           onPressed: () => _borrarModelo(perfil),
@@ -904,7 +940,7 @@ class AjustesPantallaState extends State<AjustesPantalla> {
               style: _bordeAzul,
               onPressed: () => _agregarModelo(prov),
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Agregar modelo con esta key'),
+              label: Text(t('ajustes.agregar_modelo_key')),
             ),
           ]),
         ),
@@ -934,192 +970,200 @@ class AjustesPantallaState extends State<AjustesPantalla> {
   @override
   Widget build(BuildContext context) {
     final sinProveedor = _clavesSinProveedor;
-    return ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
-      Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 780),
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const Text('Ajustes',
-                style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            const Text(
-                'Configurá las claves de API y preferencias para los '
-                'servicios conectados',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-            const Text(
-                'Tus claves se almacenan de forma segura y solo se usan '
-                'para ejecutar modelos en LLMLab.',
-                style: TextStyle(fontSize: 13)),
-            if (_estado.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(_estado, style: const TextStyle(fontSize: 12, color: _azul)),
-            ],
-            const SizedBox(height: 16),
-            for (final prov in _proveedores) ...[
-              _tarjetaProveedor(prov),
-              const SizedBox(height: 16),
-            ],
-            Center(
-              child: OutlinedButton.icon(
-                onPressed: _agregarApi,
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Agregar API'),
-                style: _bordeAzul.copyWith(
-                    padding: const WidgetStatePropertyAll(
-                        EdgeInsets.symmetric(horizontal: 26, vertical: 16)),
-                    textStyle: const WidgetStatePropertyAll(
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
-              ),
-            ),
-            if (sinProveedor.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              _tarjeta(
-                Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Claves guardadas sin proveedor',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 16)),
-                        for (final c in sinProveedor)
-                          ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.key_rounded, size: 20),
-                            title: Text(
-                                c.nombre.isEmpty
-                                    ? _mask(c.valor)
-                                    : '${c.nombre} · ${_mask(c.valor)}',
-                                style:
-                                    const TextStyle(fontFamily: 'monospace')),
-                            trailing: const Icon(Icons.chevron_right_rounded,
-                                size: 20),
-                            onTap: () => _accionesClave(c),
+    return ListView(
+        controller: _scroll,
+        padding: const EdgeInsets.all(16),
+        children: [
+          Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 780),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(t('app.seccion_ajustes'),
+                        style: const TextStyle(
+                            fontSize: 34, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    Text(t('ajustes.subtitulo'),
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 6),
+                    Text(t('ajustes.claves_seguras'),
+                        style: const TextStyle(fontSize: 13)),
+                    if (_estado.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(_estado,
+                          style: const TextStyle(fontSize: 12, color: _azul)),
+                    ],
+                    const SizedBox(height: 16),
+                    for (final prov in _proveedores) ...[
+                      _tarjetaProveedor(prov),
+                      const SizedBox(height: 16),
+                    ],
+                    Center(
+                      child: OutlinedButton.icon(
+                        onPressed: _agregarApi,
+                        icon: const Icon(Icons.add_rounded),
+                        label: Text(t('ajustes.agregar_api')),
+                        style: _bordeAzul.copyWith(
+                            padding: const WidgetStatePropertyAll(
+                                EdgeInsets.symmetric(
+                                    horizontal: 26, vertical: 16)),
+                            textStyle: const WidgetStatePropertyAll(TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.bold))),
+                      ),
+                    ),
+                    if (sinProveedor.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      _tarjeta(
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(t('ajustes.claves_sin_proveedor'),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 16)),
+                                for (final c in sinProveedor)
+                                  ListTile(
+                                    dense: true,
+                                    leading:
+                                        const Icon(Icons.key_rounded, size: 20),
+                                    title: Text(
+                                        c.nombre.isEmpty
+                                            ? _mask(c.valor)
+                                            : '${c.nombre} · ${_mask(c.valor)}',
+                                        style: const TextStyle(
+                                            fontFamily: 'monospace')),
+                                    trailing: const Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 20),
+                                    onTap: () => _accionesClave(c),
+                                  ),
+                              ]),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    _tarjetaCuenta(
+                      nombre: 'Hugging Face',
+                      icono: Icons.face_retouching_natural_rounded,
+                      color: const Color(0xFFFF9D00),
+                      hijos: [
+                        Text(t('ajustes.token'),
+                            style: const TextStyle(fontSize: 13)),
+                        const SizedBox(height: 6),
+                        Row(children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _hfToken,
+                              obscureText: true,
+                              decoration: _campo(t('ajustes.token_hf')),
+                            ),
                           ),
-                      ]),
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            _tarjetaCuenta(
-              nombre: 'Hugging Face',
-              icono: Icons.face_retouching_natural_rounded,
-              color: const Color(0xFFFF9D00),
-              hijos: [
-                const Text('Token:', style: TextStyle(fontSize: 13)),
-                const SizedBox(height: 6),
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _hfToken,
-                      obscureText: true,
-                      decoration: _campo('Token de Hugging Face'),
+                          const SizedBox(width: 10),
+                          _botonGuardar(_guardarHf),
+                        ]),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  _botonGuardar(_guardarHf),
-                ]),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _tarjetaCuenta(
-              nombre: 'Kaggle',
-              icono: Icons.emoji_events_outlined,
-              color: const Color(0xFF20BEFF),
-              hijos: [
-                const Text('Clave de API:', style: TextStyle(fontSize: 13)),
-                const SizedBox(height: 6),
-                const Text('Usuario:', style: TextStyle(fontSize: 13)),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: _kaggleUser,
-                  decoration: _campo('tu-usuario-kaggle'),
-                ),
-                const SizedBox(height: 8),
-                const Text('API key:', style: TextStyle(fontSize: 13)),
-                const SizedBox(height: 4),
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _kaggleKey,
-                      obscureText: true,
-                      decoration: _campo('••••••••••••••••'),
+                    const SizedBox(height: 16),
+                    _tarjetaCuenta(
+                      nombre: 'Kaggle',
+                      icono: Icons.emoji_events_outlined,
+                      color: const Color(0xFF20BEFF),
+                      hijos: [
+                        Text(t('ajustes.clave_api'),
+                            style: const TextStyle(fontSize: 13)),
+                        const SizedBox(height: 6),
+                        Text(t('ajustes.usuario'),
+                            style: const TextStyle(fontSize: 13)),
+                        const SizedBox(height: 4),
+                        TextField(
+                          controller: _kaggleUser,
+                          decoration: _campo(t('ajustes.tu_usuario_kaggle')),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(t('ajustes.api_key'),
+                            style: const TextStyle(fontSize: 13)),
+                        const SizedBox(height: 4),
+                        Row(children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _kaggleKey,
+                              obscureText: true,
+                              decoration: _campo('••••••••••••••••'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          _botonGuardar(_guardarKaggle),
+                        ]),
+                        const SizedBox(height: 8),
+                        Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.info_outline_rounded, size: 16),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(t('ajustes.info_kaggle'),
+                                    style: const TextStyle(fontSize: 12)),
+                              ),
+                            ]),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  _botonGuardar(_guardarKaggle),
-                ]),
-                const SizedBox(height: 8),
-                const Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.info_outline_rounded, size: 16),
-                      SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                            'La API key de Kaggle permite descargar datasets '
-                            'y competir en competiciones desde LLMLab.',
-                            style: TextStyle(fontSize: 12)),
-                      ),
-                    ]),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _tarjetaCuenta(
-              nombre: 'Colab',
-              icono: Icons.cloud_outlined,
-              color: const Color(0xFFF9AB00),
-              hijos: [
-                const Text('Client ID:', style: TextStyle(fontSize: 13)),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: _colabId,
-                  decoration: _campo('tu-client-id.apps.googleusercontent.com'),
-                ),
-                const SizedBox(height: 8),
-                const Text('Secret / token de acceso:',
-                    style: TextStyle(fontSize: 13)),
-                const SizedBox(height: 4),
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _colabSecret,
-                      obscureText: true,
-                      decoration: _campo('••••••••••••••••'),
+                    const SizedBox(height: 16),
+                    _tarjetaCuenta(
+                      nombre: 'Colab',
+                      icono: Icons.cloud_outlined,
+                      color: const Color(0xFFF9AB00),
+                      hijos: [
+                        Text(t('ajustes.client_id'),
+                            style: const TextStyle(fontSize: 13)),
+                        const SizedBox(height: 4),
+                        TextField(
+                          controller: _colabId,
+                          decoration:
+                              _campo('tu-client-id.apps.googleusercontent.com'),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(t('ajustes.secret_token'),
+                            style: const TextStyle(fontSize: 13)),
+                        const SizedBox(height: 4),
+                        Row(children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _colabSecret,
+                              obscureText: true,
+                              decoration: _campo('••••••••••••••••'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          _botonGuardar(_guardarColab),
+                        ]),
+                        const SizedBox(height: 8),
+                        Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.info_outline_rounded, size: 16),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(t('ajustes.info_colab'),
+                                    style: const TextStyle(fontSize: 12)),
+                              ),
+                            ]),
+                        const SizedBox(height: 12),
+                        Text(t('ajustes.archivo_sql_cuenta'),
+                            style: const TextStyle(fontSize: 12)),
+                        const SizedBox(height: 8),
+                        _seccionSql(),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  _botonGuardar(_guardarColab),
-                ]),
-                const SizedBox(height: 8),
-                const Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.info_outline_rounded, size: 16),
-                      SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                            'El token de Colab permite ejecutar cuadernos y '
-                            'recursos de cómputo en Google Colab. La sesión '
-                            'de Google se inicia desde la pestaña Colab.',
-                            style: TextStyle(fontSize: 12)),
-                      ),
-                    ]),
-                const SizedBox(height: 12),
-                const Text('Archivo SQL de esa cuenta:',
-                    style: TextStyle(fontSize: 12)),
-                const SizedBox(height: 8),
-                _seccionSql(),
-              ],
+                    const SizedBox(height: 20),
+                    _seccionTema(),
+                  ]),
             ),
-            const SizedBox(height: 20),
-            _seccionTema(),
-          ]),
-        ),
-      ),
-    ]);
+          ),
+        ]);
   }
 }

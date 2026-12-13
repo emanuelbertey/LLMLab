@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../services/settings.dart';
+import 'i18n.dart';
 import 'pantallas/ajustes_pantalla.dart';
 import 'pantallas/colab_pantalla.dart';
 import 'pantallas/datasets_pantalla.dart';
@@ -27,7 +28,7 @@ class LlmLabApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Settings.instance,
+      listenable: Listenable.merge([Settings.instance, I18n.instance]),
       builder: (context, _) {
         final claro = ColorScheme.fromSeed(
             seedColor: const Color(0xFF4F8CFF), brightness: Brightness.light);
@@ -39,28 +40,42 @@ class LlmLabApp extends StatelessWidget {
           theme: ThemeData(useMaterial3: true, colorScheme: claro),
           darkTheme: ThemeData(useMaterial3: true, colorScheme: oscuro),
           themeMode: _modo,
-          home: const Shell(),
+          // No const: al cambiar idioma/tema tiene que redibujar
+          // todas las secciones (con const, Flutter salta el rebuild).
+          home: Shell(),
         );
       },
     );
   }
 }
 
+/// [id] es la identidad interna (comparaciones); [clave] es la
+/// etiqueta visible traducida (`app.seccion_*`).
 class _Seccion {
-  final String titulo;
+  final String id;
+  final String clave;
   final IconData icono;
   final Widget pantalla;
-  const _Seccion(this.titulo, this.icono, this.pantalla);
+  const _Seccion(this.id, this.clave, this.icono, this.pantalla);
+
+  String get titulo => t(clave);
 }
 
 final _secciones = <_Seccion>[
-  const _Seccion('Datasets', Icons.science_outlined, DatasetsPantalla()),
-  const _Seccion('Traducir', Icons.language_outlined, TraducirPantalla()),
-  const _Seccion('Generar', Icons.auto_awesome_outlined, GenerarPantalla()),
-  const _Seccion('Validar', Icons.checklist_outlined, ValidarPantalla()),
-  const _Seccion('Colab', Icons.extension_outlined, ColabPantalla()),
-  const _Seccion('Kaggle', Icons.science_rounded, KagglePantalla()),
-  const _Seccion('Ajustes', Icons.settings_outlined, AjustesPantalla()),
+  const _Seccion('datasets', 'app.seccion_datasets', Icons.science_outlined,
+      DatasetsPantalla()),
+  const _Seccion('traducir', 'app.seccion_traducir', Icons.language_outlined,
+      TraducirPantalla()),
+  const _Seccion('generar', 'app.seccion_generar', Icons.auto_awesome_outlined,
+      GenerarPantalla()),
+  const _Seccion('validar', 'app.seccion_validar', Icons.checklist_outlined,
+      ValidarPantalla()),
+  const _Seccion(
+      'colab', 'app.seccion_colab', Icons.extension_outlined, ColabPantalla()),
+  const _Seccion(
+      'kaggle', 'app.seccion_kaggle', Icons.science_rounded, KagglePantalla()),
+  const _Seccion('ajustes', 'app.seccion_ajustes', Icons.settings_outlined,
+      AjustesPantalla()),
 ];
 
 class Shell extends StatefulWidget {
@@ -100,89 +115,84 @@ class _ShellState extends State<Shell> {
       index: _indice,
       children: [
         for (var i = 0; i < _secciones.length; i++)
-          if (_secciones[i].titulo == 'Datasets')
+          if (_secciones[i].id == 'datasets')
             DatasetsPantalla(key: _datasetsKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Traducir')
+          else if (_secciones[i].id == 'traducir')
             TraducirPantalla(key: _traducirKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Validar')
+          else if (_secciones[i].id == 'validar')
             ValidarPantalla(key: _validarKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Ajustes')
+          else if (_secciones[i].id == 'ajustes')
             AjustesPantalla(key: _ajustesKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Colab')
+          else if (_secciones[i].id == 'colab')
             ColabPantalla(key: _colabKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Kaggle')
+          else if (_secciones[i].id == 'kaggle')
             KagglePantalla(key: _kaggleKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Generar')
+          else if (_secciones[i].id == 'generar')
             GenerarPantalla(
                 key: _generarKey,
                 encabezadoExterno: escritorio,
-                onIrAAjustes: () => setState(() => _indice =
-                    _secciones.indexWhere((s) => s.titulo == 'Ajustes')))
+                onIrAAjustes: () => setState(() =>
+                    _indice = _secciones.indexWhere((s) => s.id == 'ajustes')))
           else
             _secciones[i].pantalla,
       ],
     );
     if (escritorio) {
       final cs = Theme.of(context).colorScheme;
-      final esGenerar = _secciones[_indice].titulo == 'Generar';
+      final esGenerar = _secciones[_indice].id == 'generar';
       final barra = Container(
-            width: 216,
-            margin: const EdgeInsets.fromLTRB(12, 12, 0, 12),
-            decoration: BoxDecoration(
-              color: cs.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: cs.outlineVariant),
-            ),
-            child: Column(children: [
-              const SizedBox(height: 16),
-              for (var i = 0; i < _secciones.length; i++)
-                Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  child: InkWell(
+        width: 216,
+        margin: const EdgeInsets.fromLTRB(12, 12, 0, 12),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: cs.outlineVariant),
+        ),
+        child: Column(children: [
+          const SizedBox(height: 16),
+          for (var i = 0; i < _secciones.length; i++)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(26),
+                onTap: () => setState(() => _indice = i),
+                child: Container(
+                  height: 54,
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  decoration: BoxDecoration(
+                    color: i == _indice ? const Color(0xFF2F6BFF) : null,
                     borderRadius: BorderRadius.circular(26),
-                    onTap: () => setState(() => _indice = i),
-                    child: Container(
-                      height: 54,
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      decoration: BoxDecoration(
-                        color: i == _indice ? const Color(0xFF2F6BFF) : null,
-                        borderRadius: BorderRadius.circular(26),
-                      ),
-                      child: Row(children: [
-                        if (_secciones[i].titulo == 'Kaggle')
-                          SizedBox(
-                            width: 26,
-                            height: 26,
-                            child: Center(
-                              child: Text('K',
-                                  style: TextStyle(
-                                      fontSize: 22,
-                                      color: i == _indice
-                                          ? Colors.white
-                                          : cs.onSurface,
-                                      fontWeight: FontWeight.bold)),
-                            ),
-                          )
-                        else
-                          Icon(_secciones[i].icono,
-                              size: 26,
-                              color: i == _indice
-                                  ? Colors.white
-                                  : cs.onSurface),
-                        const SizedBox(width: 16),
-                        Text(_secciones[i].titulo,
-                            style: TextStyle(
-                                fontSize: 16,
-                                color: i == _indice
-                                    ? Colors.white
-                                    : Colors.white)),
-                      ]),
-                    ),
                   ),
+                  child: Row(children: [
+                    if (_secciones[i].id == 'kaggle')
+                      SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: Center(
+                          child: Text('K',
+                              style: TextStyle(
+                                  fontSize: 22,
+                                  color: i == _indice
+                                      ? Colors.white
+                                      : cs.onSurface,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                      )
+                    else
+                      Icon(_secciones[i].icono,
+                          size: 26,
+                          color: i == _indice ? Colors.white : cs.onSurface),
+                    const SizedBox(width: 16),
+                    Text(_secciones[i].titulo,
+                        style: TextStyle(
+                            fontSize: 16,
+                            color: i == _indice ? Colors.white : Colors.white)),
+                  ]),
                 ),
-            ]),
-          );
+              ),
+            ),
+        ]),
+      );
       // Barra superior COMÚN en todas las secciones (icono + LLMLab +
       // badge), misma altura fija siempre: cambiar de pestaña no
       // desplaza nada. Solo Generar suma sus pestañas centradas y
@@ -190,16 +200,24 @@ class _ShellState extends State<Shell> {
       Widget barraSuperior() {
         // Todas las secciones: su barra superior a lo largo con sus
         // pestanas/acciones de ventana a la derecha. Ninguna vacia.
-        final titulo = _secciones[_indice].titulo;
-        final externa = switch (titulo) {
-          'Datasets' => (_datasetsKey.currentState?.cambios,
-              _datasetsKey.currentState?.encabezado),
-          'Traducir' => (_traducirKey.currentState?.cambios,
-              _traducirKey.currentState?.encabezado),
-          'Validar' => (_validarKey.currentState?.cambios,
-              _validarKey.currentState?.encabezado),
-          'Ajustes' => (_ajustesKey.currentState?.cambios,
-              _ajustesKey.currentState?.encabezado),
+        final id = _secciones[_indice].id;
+        final externa = switch (id) {
+          'datasets' => (
+              _datasetsKey.currentState?.cambios,
+              _datasetsKey.currentState?.encabezado
+            ),
+          'traducir' => (
+              _traducirKey.currentState?.cambios,
+              _traducirKey.currentState?.encabezado
+            ),
+          'validar' => (
+              _validarKey.currentState?.cambios,
+              _validarKey.currentState?.encabezado
+            ),
+          'ajustes' => (
+              _ajustesKey.currentState?.cambios,
+              _ajustesKey.currentState?.encabezado
+            ),
           _ => null,
         };
         if (externa != null && externa.$1 != null) {
@@ -208,14 +226,14 @@ class _ShellState extends State<Shell> {
             builder: (context, _) => externa.$2!(context),
           );
         }
-        if (titulo == 'Colab') {
+        if (id == 'colab') {
           return ListenableBuilder(
             listenable: _colabKey.currentState!.cambios,
             builder: (context, _) =>
                 _colabKey.currentState!.encabezado(context),
           );
         }
-        if (_secciones[_indice].titulo == 'Kaggle') {
+        if (_secciones[_indice].id == 'kaggle') {
           return ListenableBuilder(
             listenable: _kaggleKey.currentState!.cambios,
             builder: (context, _) =>
