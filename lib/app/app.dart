@@ -102,10 +102,10 @@ class _ShellState extends State<Shell> {
               border: Border.all(color: cs.outlineVariant),
             ),
             child: Column(children: [
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
               Image.asset('assets/icon.png',
-                  width: 52, height: 52, fit: BoxFit.contain),
-              const SizedBox(height: 24),
+                  width: 84, height: 84, fit: BoxFit.contain),
+              const SizedBox(height: 16),
               for (var i = 0; i < _secciones.length; i++)
                 Padding(
                   padding:
