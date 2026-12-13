@@ -437,52 +437,85 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _salidaCtrl,
-                enabled: !_corriendo,
-                decoration: const InputDecoration(
-                    labelText: 'Guardar en (destino)',
-                    helperText: 'Checkpoint: reanuda por este archivo',
-                    border: OutlineInputBorder(),
-                    isDense: true),
-              ),
-            ),
-            const SizedBox(width: 8),
-            IconButton.filledTonal(
-              tooltip: Platform.isAndroid
-                  ? 'En Android se exporta al final'
-                  : 'Elegir archivo de destino',
-              onPressed:
-                  _corriendo || Platform.isAndroid ? null : _elegirSalida,
-              icon: const Icon(Icons.save_alt_rounded),
-            ),
-          ]),
-          if (Platform.isAndroid)
-            const Padding(
-              padding: EdgeInsets.only(top: 4),
-              child: Text(
-                  'Android: se traduce al almacenamiento interno de la app de a '
-                  'poco (reanuda) y al terminar se exporta al destino que elijas.',
-                  style: TextStyle(fontSize: 11)),
-            ),
           const SizedBox(height: 12),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            FilledButton.icon(
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
               style: FilledButton.styleFrom(
                   backgroundColor: _azul, foregroundColor: Colors.white),
               onPressed: _corriendo ? null : _traducir,
               icon: const Icon(Icons.translate_rounded),
               label: const Text('Elegir JSONL y traducir'),
             ),
-            OutlinedButton.icon(
-              onPressed: _corriendo ? null : _retrotraducir,
-              icon: const Icon(Icons.compare_arrows_rounded),
-              label: const Text('Validar (retrotraducción)'),
+          ),
+          // La guía no trae campo destino ni retrotraducción: quedan
+          // plegados acá, con el destino visible en el subtítulo, para
+          // que paneles y progreso queden como en guia_traducir.
+          const SizedBox(height: 10),
+          Container(
+            decoration: _tarjeta(context),
+            child: ExpansionTile(
+              shape: const Border(),
+              collapsedShape: const Border(),
+              tilePadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              leading: const Icon(Icons.save_alt_rounded, size: 20),
+              title: const Text('Archivo destino y validación',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                _salida.isEmpty
+                    ? 'Destino automático junto al origen · '
+                        'checkpoint: reanuda solo'
+                    : _salida,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+              children: [
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _salidaCtrl,
+                      enabled: !_corriendo,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                          labelText: 'Guardar en (destino)',
+                          helperText: 'Checkpoint: reanuda por este archivo',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: Platform.isAndroid
+                        ? 'En Android se exporta al final'
+                        : 'Elegir archivo de destino',
+                    onPressed:
+                        _corriendo || Platform.isAndroid ? null : _elegirSalida,
+                    icon: const Icon(Icons.save_alt_rounded),
+                  ),
+                ]),
+                if (Platform.isAndroid)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text(
+                        'Android: se traduce al almacenamiento interno de la app de a '
+                        'poco (reanuda) y al terminar se exporta al destino que elijas.',
+                        style: TextStyle(fontSize: 11)),
+                  ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: _corriendo ? null : _retrotraducir,
+                    icon: const Icon(Icons.compare_arrows_rounded),
+                    label: const Text('Validar (retrotraducción)'),
+                  ),
+                ),
+              ],
             ),
-          ]),
+          ),
           const SizedBox(height: 16),
           LayoutBuilder(builder: (context, c) {
             final origen = _panel(
