@@ -1,7 +1,13 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/colab_service.dart';
+import 'candado_pin.dart';
+import 'cuaderno_json.dart';
 import 'colab_runtime.dart';
 
 void _copyText(BuildContext context, String text) {
@@ -44,6 +50,7 @@ class _ColabCellsScreenState extends State<ColabCellsScreen> {
   bool _connecting = false;
   String? _lastConnError;
   int? _runningIndex;
+  bool get _bloqueado => CandadoPin.instancia.bloqueado;
 
   static const _helloWorld = '''# Ejemplo de prueba
 print("Hola Mundo desde Colab 🚀")
@@ -142,6 +149,7 @@ print("Python:", sys.version.split()[0])''';
   }
 
   Future<void> _runCell(int i) async {
+    if (_bloqueado) return;
     final cell = _cells[i];
     if (!_connected || cell.running) return;
     setState(() {
@@ -190,7 +198,111 @@ print("Python:", sys.version.split()[0])''';
     }
   }
 
-  void _stopCell() => _runtime.interruptCurrent();
+  void _stopCell() {
+    if (_bloqueado) return;
+    _runtime.interruptCurrent();
+  }
+
+  void _avisoBloqueado() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+          content: Text(
+              'Candado activado: desbloqueá con el PIN para cambiar algo')),
+    );
+  }
+
+  /// Guarda TODAS las celdas en un cuaderno JSON elegido por el
+  /// usuario. Guardar no cambia nada: se permite con candado.
+  Future<void> _guardarCuaderno() async {
+    final texto = CuadernoJson.codificar([
+      for (final c in _cells)
+        CeldaCuaderno(
+            codigo: c.code.text, salida: c.output, estado: c.status),
+    ]);
+    try {
+      String? ruta;
+      if (Platform.isAndroid) {
+        ruta = await FilePicker.platform.saveFile(
+          dialogTitle: 'Guardar cuaderno JSON',
+          fileName: 'cuaderno_colab.json',
+          bytes: Uint8List.fromList(utf8.encode(texto)),
+        );
+      } else {
+        ruta = await FilePicker.platform.saveFile(
+          dialogTitle: 'Guardar cuaderno JSON',
+          fileName: 'cuaderno_colab.json',
+        );
+        if (ruta != null) {
+          await File(ruta).writeAsString(texto);
+        }
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(ruta == null
+                ? 'Guardado cancelado: no se escribió nada'
+                : 'Cuaderno guardado: ${_cells.length} celdas en JSON')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error guardando cuaderno: $e')),
+      );
+    }
+  }
+
+  /// Abre un cuaderno JSON desde un archivo/carpeta y recupera las
+  /// celdas. Reemplaza las actuales: bloqueado con candado.
+  Future<void> _abrirCuaderno() async {
+    if (_bloqueado) {
+      _avisoBloqueado();
+      return;
+    }
+    try {
+      final r = await FilePicker.platform.pickFiles(
+        dialogTitle: 'Abrir cuaderno JSON',
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        withData: true,
+      );
+      if (r == null || r.files.isEmpty) return;
+      final f = r.files.single;
+      final texto = f.bytes != null
+          ? utf8.decode(f.bytes!)
+          : await File(f.path!).readAsString();
+      final celdas = CuadernoJson.decodificar(texto);
+      if (!mounted) return;
+      setState(() {
+        for (final c in _cells) {
+          c.code.dispose();
+        }
+        _cells
+          ..clear()
+          ..addAll([
+            for (final c in celdas)
+              _Cell(c.codigo)
+                ..output = c.salida
+                ..status = c.estado,
+          ]);
+        if (_cells.isEmpty) _cells.add(_Cell());
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content:
+                Text('Cuaderno abierto: ${celdas.length} celdas recuperadas')),
+      );
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se abrió: ${e.message}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error abriendo cuaderno: $e')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -207,13 +319,26 @@ print("Python:", sys.version.split()[0])''';
             ),
             IconButton(
               tooltip: 'Frenar celda',
-              onPressed: _stopCell,
+              onPressed: _bloqueado ? null : _stopCell,
               icon: const Icon(Icons.stop, color: Colors.redAccent),
             ),
           ],
           IconButton(
+            tooltip: 'Guardar cuaderno JSON (todas las celdas)',
+            onPressed: _guardarCuaderno,
+            icon: const Icon(Icons.save_alt),
+          ),
+          IconButton(
+            tooltip: 'Abrir cuaderno JSON',
+            onPressed: _abrirCuaderno,
+            icon: const Icon(Icons.folder_open),
+          ),
+          BotonCandado(onCambio: () => setState(() {})),
+          IconButton(
             tooltip: 'Nueva celda',
-            onPressed: () => setState(() => _cells.add(_Cell())),
+            onPressed: _bloqueado
+                ? null
+                : () => setState(() => _cells.add(_Cell())),
             icon: const Icon(Icons.add),
           ),
         ],
@@ -257,6 +382,23 @@ print("Python:", sys.version.split()[0])''';
               ],
             ),
           ),
+          AvisoCandado(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: Row(children: [
+              OutlinedButton.icon(
+                onPressed: _guardarCuaderno,
+                icon: const Icon(Icons.save_alt, size: 16),
+                label: const Text('Guardar cuaderno JSON'),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: _abrirCuaderno,
+                icon: const Icon(Icons.folder_open, size: 16),
+                label: const Text('Abrir cuaderno JSON'),
+              ),
+            ]),
+          ),
           Expanded(
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
@@ -281,7 +423,7 @@ print("Python:", sys.version.split()[0])''';
                             const Spacer(),
                             IconButton(
                               visualDensity: VisualDensity.compact,
-                              onPressed: cell.running || !_connected
+                              onPressed: cell.running || !_connected || _bloqueado
                                   ? null
                                   : () => _runCell(i),
                               icon: cell.running
@@ -305,7 +447,7 @@ print("Python:", sys.version.split()[0])''';
                               ),
                             IconButton(
                               visualDensity: VisualDensity.compact,
-                              onPressed: _cells.length <= 1
+                              onPressed: _cells.length <= 1 || _bloqueado
                                   ? null
                                   : () =>
                                       setState(() => _cells.removeAt(i)),
@@ -319,6 +461,7 @@ print("Python:", sys.version.split()[0])''';
                               const BoxConstraints(maxHeight: 320),
                           child: TextField(
                             controller: cell.code,
+                            readOnly: _bloqueado,
                             maxLines: null,
                             expands: false,
                             style: const TextStyle(

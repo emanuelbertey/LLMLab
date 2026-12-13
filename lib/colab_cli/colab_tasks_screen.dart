@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'candado_pin.dart';
 import 'colab_runtime.dart';
 import 'colab_tareas_sql.dart';
 import 'colab_task_models.dart';
@@ -43,6 +44,8 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   bool _connecting = false;
   String _connStatus = 'Conectando...';
   bool _running = false;
+  bool _storeSinAbrir = false;
+  bool get _bloqueado => CandadoPin.instancia.bloqueado;
 
   @override
   void initState() {
@@ -88,23 +91,23 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
       ];
     } else {
       _connect();
-      // Tareas desde su SQL con pass (pide al abrir). Nada del config.pr.
+      // Sin diálogo automático al entrar: se intenta abrir en
+      // silencio; si la base está cifrada, un botón explícito pide
+      // la pass. El candado PIN es aparte y solo al tocarlo.
       WidgetsBinding.instance.addPostFrameCallback((_) => _abrirStore());
     }
   }
 
   /// Abre la SQL de tareas (pide pass si falta) y vuelca a pantalla.
   /// SOLO SQL: del config.pr no se lee nada.
-  Future<void> _abrirStore() async {
-    final r = await ColabTareasSql.cargar(context);
+  Future<void> _abrirStore({bool pedirPass = false}) async {
+    final r = await ColabTareasSql.cargar(context, pedirPass: pedirPass);
     if (!mounted) return;
     if (r == null) {
-      setState(() {
-        _tasks = [];
-        _pockets = [];
-      });
+      setState(() => _storeSinAbrir = true);
       return;
     }
+    _storeSinAbrir = false;
     final tasks = r.tasks;
     final pockets = r.pockets;
     setState(() {
@@ -164,11 +167,26 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   /// "✓ guardado" sale DESPUÉS de escribir).
   /// [silencioso]: fondo (cola) → sin pass NO pide, retorna sin
   /// escribir (en memoria sigue todo; el próximo Guardar lo baja).
-  Future<void> _persist({bool silencioso = false}) async {
+  Future<void> _persist({bool silencioso = true}) async {
     if (ColabService().demo) return;
     if (!mounted) return;
-    await ColabTareasSql.guardar(context, _tasks, _pockets,
-        silencioso: silencioso);
+    // Nunca diálogo automático: si la base está cifrada y no hay
+    // pass en memoria, queda en RAM y el banner ofrece abrirla.
+    final ok = await ColabTareasSql.guardar(context, _tasks, _pockets,
+        silencioso: true);
+    if (!ok && mounted && !_storeSinAbrir) {
+      setState(() => _storeSinAbrir = true);
+    }
+  }
+
+  bool _exigirDesbloqueado() {
+    if (!_bloqueado) return true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+          content: Text(
+              'Candado activado: desbloqueá con el PIN para cambiar algo')),
+    );
+    return false;
   }
 
   ColabTask? _taskById(String id) {
@@ -235,6 +253,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   }
 
   void _clearFinished() {
+    if (!_exigirDesbloqueado()) return;
     setState(() {
       _pockets.removeWhere((p) => p.status == 'ok' || p.status == 'error');
     });
@@ -285,6 +304,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
 
   /// Modo prefab: elige una plantilla, la agrega y la envía.
   Future<void> _abrirPrefabs() async {
+    if (!_exigirDesbloqueado()) return;
     final p = await elegirPrefab(context);
     if (p == null || !mounted) return;
     final t = await p.aTarea();
@@ -295,7 +315,8 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
     await _enviar(t);
   }
 
-  Future<void> _createTaskDialog() async {    final nombre = TextEditingController();
+  Future<void> _createTaskDialog() async {
+    if (!_exigirDesbloqueado()) return;    final nombre = TextEditingController();
     final code = TextEditingController(text: '# Código Python...\nprint("hola", ARG if "ARG" in dir() else "")');
     bool hasArg = false;
     final ok = await showDialog<bool>(
@@ -359,6 +380,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   }
 
   Future<void> _editTaskDialog(ColabTask t) async {
+    if (!_exigirDesbloqueado()) return;
     final nombre = TextEditingController(text: t.nombre);
     final code = TextEditingController(text: t.code);
     bool hasArg = t.hasArg;
@@ -427,6 +449,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   /// Los SLOTS se abren SIEMPRE (rellenar/guardar no necesita
   /// conexión); solo MANDAR exige runtime conectado.
   Future<void> _enviar(ColabTask t) async {
+    if (!_exigirDesbloqueado()) return;
     if (!t.hasArg) {
       if (!_connected) {
         if (mounted) {
@@ -640,6 +663,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   }
 
   void _duplicateTask(ColabTask t) {
+    if (!_exigirDesbloqueado()) return;
     setState(() {
       _tasks.add(ColabTask(
         id: taskUid(),
@@ -655,6 +679,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   }
 
   void _rerunPocket(ColabPocket p) {
+    if (!_exigirDesbloqueado()) return;
     if (_running) return;
     setState(() => p.status = 'pendiente');
     _persist();
@@ -662,6 +687,7 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
   }
 
   void _deletePocket(ColabPocket p) {
+    if (!_exigirDesbloqueado()) return;
     if (p.status == 'running') return;
     setState(() => _pockets.remove(p));
     _persist();
@@ -742,18 +768,22 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
             label: const Text('Copiar'),
           ),
           TextButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _deletePocket(p);
-            },
+            onPressed: _bloqueado
+                ? null
+                : () {
+                    Navigator.pop(ctx);
+                    _deletePocket(p);
+                  },
             icon: const Icon(Icons.delete_outline, size: 16),
             label: const Text('Borrar'),
           ),
           FilledButton.icon(
-            onPressed: () {
-              Navigator.pop(ctx);
-              _rerunPocket(p);
-            },
+            onPressed: _bloqueado
+                ? null
+                : () {
+                    Navigator.pop(ctx);
+                    _rerunPocket(p);
+                  },
             icon: const Icon(Icons.play_arrow, size: 16),
             label: const Text('Ejecutar'),
           ),
@@ -793,24 +823,13 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
             Tab(child: Text('Pockets (cola)')),
           ]),
           actions: [
-            IconButton(
-              tooltip: 'Olvidar pass de tareas (candado)',
-              onPressed: () {
-                ColabTareasSql.olvidar();
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text(
-                            'Pass olvidada: lo próximo la pide de nuevo')),
-                  );
-                }
-              },
-              icon: const Icon(Icons.lock_outline, size: 20),
-            ),
+            BotonCandado(onCambio: () => setState(() {})),
             if (_running)
               IconButton(
                 tooltip: 'Frenar pocket actual',
-                onPressed: () => _runtime.interruptCurrent(),
+                onPressed: _bloqueado
+                    ? null
+                    : () => _runtime.interruptCurrent(),
                 icon: const Icon(Icons.stop, color: Colors.redAccent),
               ),
             IconButton(
@@ -854,6 +873,27 @@ class _ColabTasksScreenState extends State<ColabTasksScreen>
                   ),
               ]),
             ),
+            AvisoCandado(),
+            if (_storeSinAbrir)
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                color: Colors.blue.shade900.withValues(alpha: .35),
+                child: Row(children: [
+                  const Expanded(
+                    child: Text(
+                      'Tareas guardadas cifradas: abrilas con tu pass '
+                      'cuando quieras (no se pide sola al entrar).',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: () => _abrirStore(pedirPass: true),
+                    child: const Text('Abrir tareas guardadas'),
+                  ),
+                ]),
+              ),
             Expanded(
               child: TabBarView(children: [
                 _buildTasksTab(),
