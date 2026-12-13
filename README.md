@@ -15,6 +15,34 @@ tres).
 ## Capturas
 
 <p align="center">
+  <img src="capture/iconos_datasets_centradas.png" alt="Datasets" width="900">
+  <br>
+  <sub>Datasets: barra superior con etiqueta azul a la izquierda y pestañas
+  centradas (igual en las 7 secciones), iconos de la barra izquierda,
+  búsqueda HF y rango de filas con split train/test.</sub>
+</p>
+
+<p align="center">
+  <img src="capture/crear_pedido_exacto.png" alt="Generar" width="900">
+  <br>
+  <sub>Generar: pedido exacto que se envía al modelo, derivado de la misma
+  instrucción que queda en la fila; las filas se acumulan entre corridas.</sub>
+</p>
+
+<p align="center">
+  <img src="capture/python_candado_json.png" alt="Colab Python" width="900">
+  <br>
+  <sub>Colab Python: candado PIN (solo RAM) y cuaderno de celdas
+  guardar/abrir en JSON.</sub>
+</p>
+
+<p align="center">
+  <img src="capture/tareas_bloqueado.png" alt="Tareas Colab bloqueado" width="900">
+  <br>
+  <sub>Tareas Colab bloqueado con PIN: no se edita ni cancela sin querer.</sub>
+</p>
+
+<p align="center">
   <img src="capture/colab.png" alt="Cliente Colab" width="466">
   <br>
   <sub>Cliente Colab: sesiones, tareas y cuaderno de celdas.</sub>
@@ -55,10 +83,20 @@ rust/src/api/
    quitar vacías/duplicadas y filtrar contaminación contra un corpus.
 2. **Traducir**: elegir JSONL, traducir por tandas con checkpoint (si se
    corta, reanuda sin repetir) y validar N muestras por retrotraducción.
-3. **Generar**: historias sintéticas por plantillas o con el modelo.
+3. **Generar**: datos sintéticos por plantillas o con el modelo. Crear es
+   global (cantidad, usar API y selector de endpoint/modelo); sin prompt
+   escondido: el pedido sale de la instrucción+entrada de la fila y se ve
+   antes de generar; las filas se acumulan en Vista previa.
 4. **Validar**: idioma esperado, campos vacíos, largos, duplicados.
-5. **Colab**: cliente nativo en `lib/colab_cli`.
-6. **Ajustes**: base URL, modelo, API key y token de HF.
+5. **Colab**: cliente nativo en `lib/colab_cli`, estado compartido entre
+   pestaña y sesiones, contador de pings con Log, candado PIN solo RAM en
+   Tareas y celdas, cuaderno JSON guardar/abrir. Demo sin cuenta solo con
+   `--dev` (Windows/Linux).
+6. **Kaggle**: cuota legible, tabs Resumen/Kernel/Archivos y descarga por
+   rangos HTTP (bloques con Range, reanudable).
+7. **Ajustes**: una tarjeta por proveedor (una key, varios modelos),
+   Kaggle usuario+API, Colab secret/token, token de HF y tema; cada
+   Guardar avisa si guardó.
 
 El script de referencia en Python (`traducir_dataset.py`) define el
 comportamiento del pipeline; la implementación está en Dart.
@@ -93,6 +131,10 @@ flutter build apk --release --target-platform android-arm64
 `hf-hub`, `reqwest`, `serde`, etc.
 
 ## Seguridad
+
+El candado PIN de Tareas/Colab Python se activa solo tocando el candado,
+bloquea editar/borrar/cancelar y se desactiva pidiendo el mismo PIN;
+el PIN vive solo en memoria RAM y se pierde al cerrar la app.
 
 La pass se pide al iniciar la app y vive solo en memoria
 (`lib/services/clave_sesion.dart`): no se escribe en disco. Abre
