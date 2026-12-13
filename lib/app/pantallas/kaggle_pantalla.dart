@@ -28,7 +28,10 @@ class KagglePantalla extends StatefulWidget {
   State<KagglePantalla> createState() => _KagglePantallaState();
 }
 
-class _KagglePantallaState extends State<KagglePantalla> {
+class _KagglePantallaState extends State<KagglePantalla>
+    with SingleTickerProviderStateMixin {
+  late final _tabs = TabController(length: 3, initialIndex: 2, vsync: this);
+  String _cuotaTexto = '';
   final _titulo = TextEditingController(text: 'llm-lab-dataset');
   final _slug = TextEditingController();
   final _archivoRemoto = TextEditingController();
@@ -53,6 +56,7 @@ class _KagglePantallaState extends State<KagglePantalla> {
     final r = await elegirPorExtension(_cuaderno ? 'ipynb' : 'py');
     if (r != null && mounted) setState(() => _kernelRuta = r);
   }
+
   bool _esModelo = false;
   bool _ocupado = false;
   String _estado = 'Subí o bajá archivos, o enviá un kernel';
@@ -69,6 +73,7 @@ class _KagglePantallaState extends State<KagglePantalla> {
     _slug.dispose();
     _archivoRemoto.dispose();
     _kernelSlug.dispose();
+    _tabs.dispose();
     super.dispose();
   }
 
@@ -269,7 +274,8 @@ class _KagglePantallaState extends State<KagglePantalla> {
     }
   }
 
-  Future<void> _estadoKernel() async {    final os = _ownerSlug();
+  Future<void> _estadoKernel() async {
+    final os = _ownerSlug();
     if (_tokenKaggle.isEmpty || os == null) return;
     try {
       final e = await kd.Kaggle(_tokenKaggle).estadoKernel(os.$1, os.$2);
@@ -288,8 +294,8 @@ class _KagglePantallaState extends State<KagglePantalla> {
       final s = await kd.Kaggle(_tokenKaggle).salidaKernel(os.$1, os.$2);
       final log = '${s['log'] ?? '(sin log)'}';
       if (mounted) {
-        setState(() =>
-            _kernelEstado = log.length > 4000 ? log.substring(log.length - 4000) : log);
+        setState(() => _kernelEstado =
+            log.length > 4000 ? log.substring(log.length - 4000) : log);
       }
     } catch (e) {
       if (mounted) setState(() => _kernelEstado = 'ERROR: $e');
@@ -297,284 +303,443 @@ class _KagglePantallaState extends State<KagglePantalla> {
   }
 
   Future<void> _cuota() async {
-    if (_tokenKaggle.isEmpty) return;
+    if (_tokenKaggle.isEmpty) {
+      setState(() =>
+          _cuotaTexto = 'Sin token: cargá usuario/token en Ajustes → Kaggle.');
+      return;
+    }
+    setState(() => _cuotaTexto = 'Consultando cuota…');
     try {
       final q = await kd.Kaggle(_tokenKaggle).cuota();
-      if (mounted) setState(() => _kernelEstado = jsonEncode(q));
+      if (mounted) setState(() => _cuotaTexto = jsonEncode(q));
     } catch (e) {
-      if (mounted) setState(() => _kernelEstado = 'ERROR: $e');
+      if (mounted) setState(() => _cuotaTexto = 'ERROR: $e');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final hayCuenta = _cuenta != null;
-    return DefaultTabController(
-      length: 3,
-      initialIndex: 2, // Kernel primero a la vista
-      child: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Kaggle',
-                    style:
-                        TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 4),
-                const Text(
-                    'Subí y bajá datasets/modelos, y enviá kernels.',
-                    style: TextStyle(fontSize: 12)),
-                if (!hayCuenta) ...[
-                  const SizedBox(height: 4),
-                  const Text(
-                      'Sin cuenta cargada: completá usuario/token en Ajustes → Kaggle.',
-                      style: TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.w700)),
-                ],
-                if (_ocupado) ...[
-                  const SizedBox(height: 8),
-                  const LinearProgressIndicator(),
-                ],
-                const SizedBox(height: 4),
-                Text(_estado, style: const TextStyle(fontSize: 12)),
-              ]),
-        ),
-        const TabBar(tabs: [
-          Tab(icon: Icon(Icons.upload_rounded), text: 'Subir'),
-          Tab(icon: Icon(Icons.download_rounded), text: 'Bajar'),
-          Tab(icon: Icon(Icons.terminal_rounded), text: 'Kernel'),
-        ]),
+    final cs = Theme.of(context).colorScheme;
+
+    Widget tarjeta(IconData icono, String titulo, String detalle, String boton,
+            VoidCallback alTocar) =>
         Expanded(
-          child: TabBarView(children: [
-            ListView(padding: const EdgeInsets.all(16), children: [
-              Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _titulo,
-            decoration: const InputDecoration(
-                labelText: 'Título (dataset o modelo)',
-                border: OutlineInputBorder(),
-                isDense: true),
-          ),
-        ),
-        const SizedBox(width: 8),
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('Dataset')),
-            ButtonSegment(value: true, label: Text('Modelo')),
-          ],
-          selected: {_esModelo},
-          showSelectedIcon: false,
-          onSelectionChanged: (s) => setState(() => _esModelo = s.first),
-        ),
-      ]),
-      const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        FilledButton.icon(
-          onPressed: _ocupado ? null : _subir,
-          icon: const Icon(Icons.upload_rounded),
-          label: Text(_esModelo ? 'Subir modelo' : 'Subir dataset'),
-        ),
-      ]),
-      ]),
-      ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Bajar un archivo de un dataset',
-            style: TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _slug,
-            decoration: const InputDecoration(
-                labelText: 'dataset slug',
-                border: OutlineInputBorder(),
-                isDense: true),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: TextField(
-            controller: _archivoRemoto,
-            decoration: const InputDecoration(
-                labelText: 'archivo remoto',
-                border: OutlineInputBorder(),
-                isDense: true),
-          ),
-        ),
-      ]),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(
-        onPressed: _ocupado ? null : _bajar,
-        icon: const Icon(Icons.download_rounded),
-        label: const Text('Bajar archivo'),
-      ),
-      ]),
-      ListView(padding: const EdgeInsets.all(16), children: [
-        const Text('Script y cuaderno van por separado: elegí el tipo, '
-            'el archivo o un ejemplo de ese tipo, y ejecutá.',
-            style: TextStyle(fontSize: 12)),
-        const SizedBox(height: 8),
-      TextField(
-        controller: _kernelSlug,
-        decoration: const InputDecoration(
-            labelText: 'slug owner/nombre',
-            border: OutlineInputBorder(),
-            isDense: true),
-      ),
-      const SizedBox(height: 8),
-      SegmentedButton<bool>(
-        segments: const [
-          ButtonSegment(
-              value: false,
-              icon: Icon(Icons.code_rounded),
-              label: Text('Script (.py)')),
-          ButtonSegment(
-              value: true,
-              icon: Icon(Icons.book_rounded),
-              label: Text('Cuaderno (.ipynb)')),
-        ],
-        selected: {_cuaderno},
-        onSelectionChanged: _ocupado
-            ? null
-            : (s) => setState(() {
-                  _cuaderno = s.first;
-                  _kernelRuta = null;
-                }),
-      ),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(
-        onPressed: _ocupado ? null : _elegirKernel,
-        icon: const Icon(Icons.folder_open_rounded),
-        label: Text(_kernelRuta == null
-            ? (_cuaderno ? 'Elegir cuaderno .ipynb' : 'Elegir script .py')
-            : nombreBase(_kernelRuta!)),
-      ),
-      const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          const Text('Acelerador:'),
-          DropdownButton<String>(
-            value: _acelerador,
-            items: const [
-              DropdownMenuItem(value: 'cpu', child: Text('CPU')),
-              DropdownMenuItem(value: 'NvidiaTeslaT4', child: Text('GPU T4')),
-              DropdownMenuItem(value: 'TpuV5E8', child: Text('TPU v5e-8')),
-            ],
-            onChanged: (v) => setState(() => _acelerador = v ?? 'cpu'),
-          ),
-          FilterChip(
-            label: const Text('Ejecutar al subir'),
-            selected: _correr,
-            onSelected: (v) => setState(() => _correr = v),
-          ),
-        ],
-      ),
-      const SizedBox(height: 8),
-      const Text('Ejemplo para enviar (de este tipo):'),
-      const SizedBox(height: 4),
-      if (_ejemplosDelModo.isEmpty)
-        const Text('Sin ejemplos de este tipo para Kaggle.',
-            style: TextStyle(fontSize: 12))
-      else
-        DropdownButton<EjemploKernel>(
-          value: _ejemplo,
-          isExpanded: true,
-          isDense: true,
-          items: [
-            for (final e in _ejemplosDelModo)
-              DropdownMenuItem(
-                value: e,
-                child: Text('Ejemplo: ${e.nombre}',
-                    overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: _ocupado
-              ? null
-              : (v) {
-                  if (v == null) return;
-                  setState(() {
-                    if (_cuaderno) {
-                      _ejemploCuaderno = v;
-                    } else {
-                      _ejemploScript = v;
-                    }
-                  });
-                },
-        ),
-      const SizedBox(height: 8),
-      const Text('Comandos:',
-          style: TextStyle(fontWeight: FontWeight.w700)),
-      const SizedBox(height: 4),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        FilledButton.icon(
-          onPressed: _ocupado ? null : _correrKernel,
-          icon: const Icon(Icons.play_arrow_rounded),
-          label: const Text('Ejecutar + log'),
-        ),
-        FilledButton.tonalIcon(
-          onPressed: _ocupado ? null : _subirKernel,
-          icon: const Icon(Icons.rocket_launch_rounded),
-          label: const Text('Subir kernel'),
-        ),
-        OutlinedButton.icon(
-          onPressed: (_ocupado || _ejemplo == null) ? null : _enviarEjemplo,
-          icon: const Icon(Icons.send_rounded),
-          label: const Text('Enviar ejemplo'),
-        ),
-      ]),
-      const SizedBox(height: 8),
-      const Text('Consultar:', style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 4),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        OutlinedButton.icon(
-          onPressed: _ocupado ? null : _estadoKernel,
-          icon: const Icon(Icons.query_stats_rounded),
-          label: const Text('Estado'),
-        ),
-        OutlinedButton.icon(
-          onPressed: _ocupado ? null : _logKernel,
-          icon: const Icon(Icons.receipt_long_rounded),
-          label: const Text('Log'),
-        ),
-        OutlinedButton.icon(
-          onPressed: _ocupado ? null : _cuota,
-          icon: const Icon(Icons.speed_rounded),
-          label: const Text('Cuota'),
-        ),
-        if (_ocupado && !_cancelarKernel)
-          OutlinedButton.icon(
-            onPressed: () => setState(() => _cancelarKernel = true),
-            icon: const Icon(Icons.stop_rounded),
-            label: const Text('Detener'),
-          ),
-      ]),
-      if (_kernelEstado.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        const Text('Log / salida',
-            style: TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 280),
-            child: SingleChildScrollView(
-              child: SelectableText(_kernelEstado,
-                  style: const TextStyle(
-                      fontSize: 11, fontFamily: 'monospace')),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: cs.outlineVariant),
             ),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(icono, color: const Color(0xFF4F8CFF)),
+                const SizedBox(width: 8),
+                Text(titulo,
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.bold)),
+              ]),
+              const SizedBox(height: 6),
+              Text(detalle, style: const TextStyle(fontSize: 12)),
+              const SizedBox(height: 8),
+              OutlinedButton(onPressed: alTocar, child: Text(boton)),
+            ]),
           ),
+        );
+
+    return Column(children: [
+      Container(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerLowest,
+          border: Border(bottom: BorderSide(color: cs.outlineVariant)),
         ),
-      ]]),
-    ])),
-  ]));
+        child: Row(children: [
+          const Text('LLMLab',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+          const SizedBox(width: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2456C8),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Text('K  Kaggle',
+                style: TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+          const Spacer(),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2456C8),
+                foregroundColor: Colors.white),
+            onPressed: () => _tabs.animateTo(2),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Nuevo kernel'),
+          ),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Kaggle',
+              style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 2),
+          const Text(
+              'Gestiona tus kernels, datasets y modelos de Kaggle. '
+              'Controla tu cuota GPU y recursos del entorno.',
+              style: TextStyle(fontSize: 13)),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                  color: const Color(0xFF4F8CFF).withValues(alpha: .5)),
+            ),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.schedule_rounded, color: Color(0xFF4F8CFF)),
+                const SizedBox(width: 8),
+                const Text('Cuota GPU semanal',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const Spacer(),
+                Chip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: Icon(
+                      hayCuenta
+                          ? Icons.check_circle_rounded
+                          : Icons.info_outline_rounded,
+                      size: 16),
+                  label:
+                      Text(hayCuenta ? 'Cuenta cargada' : 'Sin cuenta cargada'),
+                ),
+              ]),
+              const SizedBox(height: 6),
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text(_cuotaTexto.isEmpty ? '— / — horas' : 'Cuota consultada',
+                    style: const TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF4F8CFF))),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                      _cuotaTexto.isEmpty
+                          ? 'Horas utilizadas esta semana: '
+                              'consultá la cuota con tu cuenta.'
+                          : _cuotaTexto,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12)),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _ocupado ? null : _cuota,
+                  icon: const Icon(Icons.speed_rounded),
+                  label: const Text('Consultar cuota'),
+                ),
+              ]),
+            ]),
+          ),
+          const SizedBox(height: 10),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            tarjeta(
+                Icons.terminal_rounded,
+                'Kernels',
+                'Ejecutá un script .py o cuaderno .ipynb '
+                    '(Ejecutar + log) y mirá estado y log.',
+                'Ir a Kernel',
+                () => _tabs.animateTo(2)),
+            const SizedBox(width: 10),
+            tarjeta(
+                Icons.storage_rounded,
+                'Datasets',
+                'Subí un dataset o bajá un archivo de uno remoto.',
+                'Subir / bajar', () {
+              setState(() => _esModelo = false);
+              _tabs.animateTo(0);
+            }),
+            const SizedBox(width: 10),
+            tarjeta(Icons.view_in_ar_rounded, 'Modelos',
+                'Subí un modelo a tu cuenta de Kaggle.', 'Subir modelo', () {
+              setState(() => _esModelo = true);
+              _tabs.animateTo(0);
+            }),
+          ]),
+          if (_ocupado) ...[
+            const SizedBox(height: 8),
+            const LinearProgressIndicator(),
+          ],
+          const SizedBox(height: 6),
+          Text(_estado, style: const TextStyle(fontSize: 12)),
+        ]),
+      ),
+      TabBar(controller: _tabs, tabs: const [
+        Tab(icon: Icon(Icons.upload_rounded), text: 'Subir'),
+        Tab(icon: Icon(Icons.download_rounded), text: 'Bajar'),
+        Tab(icon: Icon(Icons.terminal_rounded), text: 'Kernel'),
+      ]),
+      Expanded(
+          child: TabBarView(controller: _tabs, children: [
+        ListView(padding: const EdgeInsets.all(16), children: [
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _titulo,
+                decoration: const InputDecoration(
+                    labelText: 'Título (dataset o modelo)',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Dataset')),
+                ButtonSegment(value: true, label: Text('Modelo')),
+              ],
+              selected: {_esModelo},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => setState(() => _esModelo = s.first),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            FilledButton.icon(
+              onPressed: _ocupado ? null : _subir,
+              icon: const Icon(Icons.upload_rounded),
+              label: Text(_esModelo ? 'Subir modelo' : 'Subir dataset'),
+            ),
+          ]),
+        ]),
+        ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('Bajar un archivo de un dataset',
+              style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _slug,
+                decoration: const InputDecoration(
+                    labelText: 'dataset slug',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _archivoRemoto,
+                decoration: const InputDecoration(
+                    labelText: 'archivo remoto',
+                    border: OutlineInputBorder(),
+                    isDense: true),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _ocupado ? null : _bajar,
+            icon: const Icon(Icons.download_rounded),
+            label: const Text('Bajar archivo'),
+          ),
+        ]),
+        ListView(padding: const EdgeInsets.all(16), children: [
+          const Text(
+              'Script y cuaderno van por separado: elegí el tipo, '
+              'el archivo o un ejemplo de ese tipo, y ejecutá.',
+              style: TextStyle(fontSize: 12)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _kernelSlug,
+            decoration: const InputDecoration(
+                labelText: 'slug owner/nombre',
+                border: OutlineInputBorder(),
+                isDense: true),
+          ),
+          const SizedBox(height: 8),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.code_rounded),
+                  label: Text('Script (.py)')),
+              ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.book_rounded),
+                  label: Text('Cuaderno (.ipynb)')),
+            ],
+            selected: {_cuaderno},
+            onSelectionChanged: _ocupado
+                ? null
+                : (s) => setState(() {
+                      _cuaderno = s.first;
+                      _kernelRuta = null;
+                    }),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _ocupado ? null : _elegirKernel,
+            icon: const Icon(Icons.folder_open_rounded),
+            label: Text(_kernelRuta == null
+                ? (_cuaderno ? 'Elegir cuaderno .ipynb' : 'Elegir script .py')
+                : nombreBase(_kernelRuta!)),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text('Acelerador:'),
+              DropdownButton<String>(
+                value: _acelerador,
+                items: const [
+                  DropdownMenuItem(value: 'cpu', child: Text('CPU')),
+                  DropdownMenuItem(
+                      value: 'NvidiaTeslaT4', child: Text('GPU T4')),
+                  DropdownMenuItem(value: 'TpuV5E8', child: Text('TPU v5e-8')),
+                ],
+                onChanged: (v) => setState(() => _acelerador = v ?? 'cpu'),
+              ),
+              FilterChip(
+                label: const Text('Ejecutar al subir'),
+                selected: _correr,
+                onSelected: (v) => setState(() => _correr = v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text('Ejemplo para enviar (de este tipo):'),
+          const SizedBox(height: 4),
+          if (_ejemplosDelModo.isEmpty)
+            const Text('Sin ejemplos de este tipo para Kaggle.',
+                style: TextStyle(fontSize: 12))
+          else
+            DropdownButton<EjemploKernel>(
+              value: _ejemplo,
+              isExpanded: true,
+              isDense: true,
+              items: [
+                for (final e in _ejemplosDelModo)
+                  DropdownMenuItem(
+                    value: e,
+                    child: Text('Ejemplo: ${e.nombre}',
+                        overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: _ocupado
+                  ? null
+                  : (v) {
+                      if (v == null) return;
+                      setState(() {
+                        if (_cuaderno) {
+                          _ejemploCuaderno = v;
+                        } else {
+                          _ejemploScript = v;
+                        }
+                      });
+                    },
+            ),
+          const SizedBox(height: 8),
+          const Text('Comandos:',
+              style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            FilledButton.icon(
+              onPressed: _ocupado ? null : _correrKernel,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('Ejecutar + log'),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: _ocupado ? null : _subirKernel,
+              icon: const Icon(Icons.rocket_launch_rounded),
+              label: const Text('Subir kernel'),
+            ),
+            OutlinedButton.icon(
+              onPressed: (_ocupado || _ejemplo == null) ? null : _enviarEjemplo,
+              icon: const Icon(Icons.send_rounded),
+              label: const Text('Enviar ejemplo'),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          const Text('Consultar:', style: TextStyle(fontSize: 12)),
+          const SizedBox(height: 4),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            OutlinedButton.icon(
+              onPressed: _ocupado ? null : _estadoKernel,
+              icon: const Icon(Icons.query_stats_rounded),
+              label: const Text('Estado'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _ocupado ? null : _logKernel,
+              icon: const Icon(Icons.receipt_long_rounded),
+              label: const Text('Log'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _ocupado ? null : _cuota,
+              icon: const Icon(Icons.speed_rounded),
+              label: const Text('Cuota'),
+            ),
+            if (_ocupado && !_cancelarKernel)
+              OutlinedButton.icon(
+                onPressed: () => setState(() => _cancelarKernel = true),
+                icon: const Icon(Icons.stop_rounded),
+                label: const Text('Detener'),
+              ),
+          ]),
+          if (_kernelEstado.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text('Log / salida',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: SingleChildScrollView(
+                  child: SelectableText(_kernelEstado,
+                      style: const TextStyle(
+                          fontSize: 11, fontFamily: 'monospace')),
+                ),
+              ),
+            ),
+          ]
+        ]),
+      ])),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+        child: Row(children: [
+          Icon(
+              hayCuenta
+                  ? Icons.check_circle_rounded
+                  : Icons.info_outline_rounded,
+              size: 16,
+              color: hayCuenta ? Colors.greenAccent : cs.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+                hayCuenta
+                    ? 'Cuenta de Kaggle cargada como ${_cuenta!.user} '
+                        '(usuario/token en Ajustes → Kaggle).'
+                    : 'Sin cuenta cargada: completá usuario/token en '
+                        'Ajustes → Kaggle.',
+                style: const TextStyle(fontSize: 12)),
+          ),
+        ]),
+      ),
+    ]);
   }
 }
