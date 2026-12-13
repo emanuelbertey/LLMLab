@@ -714,7 +714,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
               },
               side: BorderSide.none,
               visualDensity: VisualDensity.compact,
-              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 2),
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             const SizedBox(width: 6),
@@ -728,7 +728,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
               ],
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
@@ -736,13 +736,14 @@ class GenerarPantallaState extends State<GenerarPantalla>
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Text(b.role,
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(width: 12),
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 4),
                   const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
                 ]),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: Text('Bloque ${i + 1}',
                   maxLines: 1,
@@ -840,13 +841,15 @@ class GenerarPantallaState extends State<GenerarPantalla>
     Color? color,
   }) =>
       Padding(
-        padding: const EdgeInsets.only(left: 6),
+        padding: const EdgeInsets.only(left: 4),
         child: IconButton(
           tooltip: tooltip,
-          icon: Icon(icon, size: 17),
+          icon: Icon(icon, size: 16),
           color: color,
           onPressed: onPressed,
           visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+          padding: EdgeInsets.zero,
           style: IconButton.styleFrom(
             side: BorderSide(
                 color: Theme.of(context).colorScheme.outlineVariant),
@@ -967,8 +970,13 @@ class GenerarPantallaState extends State<GenerarPantalla>
     return [
       Row(children: [
         const Expanded(
-          child: Text('JSON encadenado resultante',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text('JSON encadenado resultante',
+                maxLines: 1,
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          ),
         ),
         Chip(
           avatar: Icon(
