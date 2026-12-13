@@ -42,6 +42,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
   final _hfToken = TextEditingController();
   final _kaggleUser = TextEditingController();
   final _kaggleKey = TextEditingController();
+  final _colabId = TextEditingController();
+  final _colabSecret = TextEditingController();
   String _estado = '';
 
   AjustesApi get _a => AjustesApi.instancia;
@@ -61,6 +63,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     _hfToken.text = a.hfToken;
     _kaggleUser.text = a.kaggleUser;
     _kaggleKey.text = a.kaggleKey;
+    _colabId.text = Settings.instance.colabClientId;
+    _colabSecret.text = Settings.instance.colabClientSecret;
   }
 
   @override
@@ -72,6 +76,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     _hfToken.dispose();
     _kaggleUser.dispose();
     _kaggleKey.dispose();
+    _colabId.dispose();
+    _colabSecret.dispose();
     super.dispose();
   }
 
@@ -411,6 +417,29 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
       ..kaggleKey = _kaggleKey.text.trim();
     await AjustesApi.instancia.guardar();
     if (mounted) setState(() => _estado = 'Cuenta Kaggle guardada');
+  }
+
+  /// Llaves OAuth de Colab (guía: «Secret / token de acceso»). El
+  /// OAuth de Google necesita el par Client ID + secret: se guardan
+  /// juntos y cifrados en Settings, o ninguno (vacío = sin llaves
+  /// propias). Uno solo no se guarda, porque no serviría.
+  Future<void> _guardarColab() async {
+    final id = _colabId.text.trim();
+    final secret = _colabSecret.text.trim();
+    if (id.isEmpty != secret.isEmpty) {
+      setState(() => _estado =
+          'Colab necesita Client ID y secret juntos (o los dos vacíos)');
+      return;
+    }
+    Settings.instance
+      ..colabClientId = id
+      ..colabClientSecret = secret;
+    await Settings.instance.save();
+    if (mounted) {
+      setState(() => _estado = id.isEmpty
+          ? 'Llaves de Colab borradas'
+          : 'Secret de Colab guardado (${_mask(secret)})');
+    }
   }
 
   // ---------------------------------------------------------------- tema
@@ -942,9 +971,49 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
               icono: Icons.cloud_outlined,
               color: const Color(0xFFF9AB00),
               hijos: [
-                const Text(
-                    'La sesión de Google se inicia desde la pestaña Colab. '
-                    'Esto es el archivo SQL de esa cuenta.',
+                const Text('Client ID:', style: TextStyle(fontSize: 13)),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: _colabId,
+                  decoration: const InputDecoration(
+                      hintText: 'tu-client-id.apps.googleusercontent.com',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                ),
+                const SizedBox(height: 8),
+                const Text('Secret / token de acceso:',
+                    style: TextStyle(fontSize: 13)),
+                const SizedBox(height: 4),
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _colabSecret,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                          hintText: '••••••••••••••••',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  _botonGuardar(_guardarColab),
+                ]),
+                const SizedBox(height: 8),
+                const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline_rounded, size: 16),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                            'El token de Colab permite ejecutar cuadernos y '
+                            'recursos de cómputo en Google Colab. La sesión '
+                            'de Google se inicia desde la pestaña Colab.',
+                            style: TextStyle(fontSize: 12)),
+                      ),
+                    ]),
+                const SizedBox(height: 12),
+                const Text('Archivo SQL de esa cuenta:',
                     style: TextStyle(fontSize: 12)),
                 const SizedBox(height: 8),
                 _seccionSql(),
