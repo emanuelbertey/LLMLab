@@ -44,6 +44,10 @@ class TraductorDataset {
     int limite = 0,
     void Function(ProgresoTraduccion)? progreso,
     bool Function()? cancelado,
+    bool Function()? pausado,
+    String idiomaOrigen = 'inglés',
+    String idiomaDestino = 'español neutro',
+    String codigoDestino = 'es',
   }) async {
     var filas = await RepositorioDataset.leer(rutaEntrada);
     if (limite > 0) filas = filas.take(limite).toList();
@@ -52,9 +56,17 @@ class TraductorDataset {
 
     var nuevas = 0;
     for (var i = hechas; i < filas.length; i++) {
+      // Pausa real (botón de la guía): espera entre filas, sin perder
+      // el checkpoint; cancelar también sale de la pausa.
+      while ((pausado?.call() ?? false) && !(cancelado?.call() ?? false)) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
       if (cancelado?.call() ?? false) break;
       try {
-        final trad = await _traducirFila(filas[i], Prompts.traduccion, 'es');
+        final trad = await _traducirFila(
+            filas[i],
+            Prompts.traduccionEntre(idiomaOrigen, idiomaDestino),
+            codigoDestino);
         // Append as it goes: each row is written to disk before the next.
         await RepositorioDataset.agregar(rutaSalida, [trad],
             origin: 'translation', generator: 'model');
@@ -66,8 +78,7 @@ class TraductorDataset {
             hechas: i, total: filas.length, mensaje: 'ERROR fila $i: $e'));
         break;
       }
-      progreso?.call(
-          ProgresoTraduccion(hechas: i + 1, total: filas.length));
+      progreso?.call(ProgresoTraduccion(hechas: i + 1, total: filas.length));
     }
     return nuevas;
   }
@@ -142,15 +153,20 @@ class TraductorDataset {
     required String rutaEntrada,
     required String rutaSalida,
     int n = 10,
+    String idiomaOrigen = 'inglés',
+    String idiomaDestino = 'español neutro',
+    String codigoOrigen = 'en',
   }) async {
     final originales = await RepositorioDataset.leer(rutaEntrada);
     final traducidas = await RepositorioDataset.leer(rutaSalida);
-    final total = n.clamp(0, [originales.length, traducidas.length].reduce((a, b) => a < b ? a : b));
+    final total = n.clamp(0,
+        [originales.length, traducidas.length].reduce((a, b) => a < b ? a : b));
     final muestras = <({int indice, double puntaje})>[];
     for (var i = 0; i < total; i++) {
-      final vuelta =
-          await _traducirFila(traducidas[i], Prompts.retrotraduccion, 'en');
-      muestras.add((indice: i, puntaje: similitud(originales[i].salida, vuelta.salida)));
+      final vuelta = await _traducirFila(traducidas[i],
+          Prompts.traduccionEntre(idiomaDestino, idiomaOrigen), codigoOrigen);
+      muestras.add(
+          (indice: i, puntaje: similitud(originales[i].salida, vuelta.salida)));
     }
     final media = muestras.isEmpty
         ? 0.0
@@ -167,10 +183,12 @@ class TraductorDataset {
     final ini = t.indexOf('{');
     final fin = t.lastIndexOf('}');
     if (ini < 0 || fin < ini) {
-      throw FormatException('Sin JSON en la respuesta: ${t.substring(0, t.length.clamp(0, 200))}');
+      throw FormatException(
+          'Sin JSON en la respuesta: ${t.substring(0, t.length.clamp(0, 200))}');
     }
     final m = jsonDecode(t.substring(ini, fin + 1));
-    if (m is! Map) throw const FormatException('La respuesta no es un objeto JSON');
+    if (m is! Map)
+      throw const FormatException('La respuesta no es un objeto JSON');
     return m.cast<String, Object?>();
   }
 
