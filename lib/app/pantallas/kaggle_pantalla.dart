@@ -344,7 +344,16 @@ class _KagglePantallaState extends State<KagglePantalla>
               const SizedBox(height: 6),
               Text(detalle, style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 8),
-              OutlinedButton(onPressed: alTocar, child: Text(boton)),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF4F8CFF),
+                      side: const BorderSide(color: Color(0xFF2456C8))),
+                  onPressed: alTocar,
+                  child: Text(boton),
+                ),
+              ),
             ]),
           ),
         );
@@ -422,29 +431,63 @@ class _KagglePantallaState extends State<KagglePantalla>
                 ),
               ]),
               const SizedBox(height: 6),
-              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text(_cuotaTexto.isEmpty ? '— / — horas' : 'Cuota consultada',
-                    style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF4F8CFF))),
-                const SizedBox(width: 16),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(_cuotaTexto.isEmpty ? '— / — horas' : 'Cuota consultada',
+                      style: const TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF4F8CFF))),
+                  const Text('Horas utilizadas esta semana',
+                      style: TextStyle(fontSize: 12)),
+                ]),
+                const SizedBox(width: 20),
                 Expanded(
-                  child: Text(
-                      _cuotaTexto.isEmpty
-                          ? 'Horas utilizadas esta semana: '
-                              'consultá la cuota con tu cuenta.'
-                          : _cuotaTexto,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12)),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 10),
+                        // Sin cuota consultada la barra va vacía: el % real
+                        // sale de Consultar cuota, no se inventa.
+                        LinearProgressIndicator(
+                          value: 0,
+                          minHeight: 8,
+                          borderRadius: BorderRadius.circular(4),
+                          backgroundColor: cs.surfaceContainerHighest,
+                          color: const Color(0xFF4F8CFF),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                            _cuotaTexto.isEmpty
+                                ? 'Utilizado: — · Quedan — horas '
+                                    '(consultá la cuota con tu cuenta)'
+                                : _cuotaTexto,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12)),
+                        const SizedBox(height: 6),
+                        OutlinedButton.icon(
+                          onPressed: _ocupado ? null : _cuota,
+                          icon: const Icon(Icons.speed_rounded),
+                          label: const Text('Consultar cuota'),
+                        ),
+                      ]),
                 ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: _ocupado ? null : _cuota,
-                  icon: const Icon(Icons.speed_rounded),
-                  label: const Text('Consultar cuota'),
-                ),
+                const SizedBox(width: 20),
+                // Recursos reales del selector de acelerador del kernel;
+                // la guía lista P100, retirado en Kaggle: no va.
+                const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Recursos disponibles',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w700)),
+                      SizedBox(height: 4),
+                      Text('GPU: T4', style: TextStyle(fontSize: 12)),
+                      Text('TPU: v5e-8', style: TextStyle(fontSize: 12)),
+                      Text('CPU: sin cuota GPU/TPU',
+                          style: TextStyle(fontSize: 12)),
+                    ]),
               ]),
             ]),
           ),
