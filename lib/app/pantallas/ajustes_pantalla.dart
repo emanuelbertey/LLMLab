@@ -17,35 +17,37 @@ class AjustesPantalla extends StatefulWidget {
   State<AjustesPantalla> createState() => _AjustesPantallaState();
 }
 
+/// Un proveedor de API con su tarjeta propia: una clave, varios
+/// modelos debajo (guía de Ajustes). Nada de tarjeta genérica.
+class _Proveedor {
+  final String nombre;
+  final String baseUrl;
+  final IconData icono;
+  final Color color;
+  final String info;
+  final List<PerfilModelo> perfiles;
+  const _Proveedor(this.nombre, this.baseUrl, this.icono, this.color, this.info,
+      this.perfiles);
+
+  String get clave {
+    for (final p in perfiles) {
+      if (p.apiKeyActiva.isNotEmpty) return p.apiKeyActiva;
+    }
+    return '';
+  }
+}
+
 class _AjustesPantallaState extends State<AjustesPantalla> {
-  final _nombre = TextEditingController();
-  final _base = TextEditingController();
-  final _modelo = TextEditingController();
-  final _nuevaKey = TextEditingController();
-  final _nuevaClavePool = TextEditingController();
+  final _clavesProveedor = <String, TextEditingController>{};
   final _hfToken = TextEditingController();
   final _kaggleUser = TextEditingController();
   final _kaggleKey = TextEditingController();
   String _estado = '';
-  String _selId = '';
 
   AjustesApi get _a => AjustesApi.instancia;
 
-  PerfilModelo? get _sel {
-    for (final p in _a.perfiles) {
-      if (p.id == _selId) return p;
-    }
-    return _a.perfiles.isEmpty ? null : _a.perfiles.first;
-  }
-
-  void _cargarPerfil(String id) {
-    final p = _a.perfiles
-        .firstWhere((e) => e.id == id, orElse: () => _a.perfiles.first);
-    _selId = p.id;
-    _nombre.text = p.nombre;
-    _base.text = p.baseUrl;
-    _modelo.text = p.modelo;
-  }
+  TextEditingController _ctrlClave(_Proveedor p) =>
+      _clavesProveedor.putIfAbsent(p.baseUrl, TextEditingController.new);
 
   void _temaCambio() {
     if (mounted) setState(() {});
@@ -56,8 +58,6 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     super.initState();
     Settings.instance.addListener(_temaCambio);
     final a = AjustesApi.instancia;
-    _selId = a.perfilActivoId;
-    _cargarPerfil(_selId);
     _hfToken.text = a.hfToken;
     _kaggleUser.text = a.kaggleUser;
     _kaggleKey.text = a.kaggleKey;
@@ -66,87 +66,258 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
   @override
   void dispose() {
     Settings.instance.removeListener(_temaCambio);
-    _nombre.dispose();
-    _base.dispose();
-    _modelo.dispose();
-    _nuevaKey.dispose();
-    _nuevaClavePool.dispose();
+    for (final c in _clavesProveedor.values) {
+      c.dispose();
+    }
     _hfToken.dispose();
     _kaggleUser.dispose();
     _kaggleKey.dispose();
     super.dispose();
   }
 
-  // Cada sección guarda lo suyo: modelo, HF y Kaggle van separados.
-  Future<void> _guardarModelo() async {
-    final p = _sel;
-    if (p == null) return;
-    p
-      ..nombre = _nombre.text.trim().isEmpty ? 'Modelo' : _nombre.text.trim()
-      ..baseUrl = _base.text.trim()
-      ..modelo = _modelo.text.trim();
-    _a.perfilActivoId = p.id;
-    await _a.guardar();
-    if (mounted) setState(() => _estado = 'Modelos guardados');
-  }
-
-  /// Crea un modelo clonando el actual: mismo proveedor y mismas
-  /// claves. Sólo hay que completar el nombre del modelo.
-  void _nuevoModelo() {
-    final b = _sel;
-    final p = PerfilModelo(
-      id: 'm${DateTime.now().millisecondsSinceEpoch}',
-      nombre: b == null ? 'Nuevo modelo' : '${b.nombre} (copia)',
-      baseUrl: b?.baseUrl ?? 'https://openrouter.ai/api/v1',
-      modelo: '',
-      apiKeys: b == null ? null : [...b.apiKeys],
-      activa: b?.activa ?? 0,
-    );
-    setState(() {
-      _a.perfiles.add(p);
-      _cargarPerfil(p.id);
-      _estado = 'Modelo añadido: mismo proveedor y clave que el actual. '
-          'Sólo completá el nombre del modelo.';
-    });
-  }
+  // ---------------------------------------------------- proveedores
 
   static String _mask(String v) =>
       '••••${v.length > 4 ? v.substring(v.length - 4) : v}';
 
-  void _agregarClavePool() {
-    final v = _nuevaClavePool.text.trim();
-    if (v.isEmpty) return;
-    _a.agregarClave(v);
-    setState(() {
-      _nuevaClavePool.clear();
-      _estado = 'Clave guardada. Tocá una clave para crear un modelo con ella.';
-    });
+  /// OpenRouter y Groq siempre, con su tarjeta; cualquier otro
+  /// proveedor guardado suma la suya (agrupado por base URL).
+  List<_Proveedor> get _proveedores {
+    bool es(PerfilModelo p, String host) => p.baseUrl.contains(host);
+    final lista = <_Proveedor>[
+      _Proveedor(
+          'OpenRouter',
+          'https://openrouter.ai/api/v1',
+          Icons.hub_outlined,
+          const Color(0xFF7C6BD9),
+          'Una clave de OpenRouter permite usar múltiples modelos. '
+              'Seleccioná el modelo activo a continuación.',
+          [
+            for (final p in _a.perfiles)
+              if (es(p, 'openrouter.ai')) p
+          ]),
+      _Proveedor(
+          'Groq',
+          'https://api.groq.com/openai/v1',
+          Icons.bolt_rounded,
+          const Color(0xFF3FA46A),
+          'Groq ofrece inferencia ultrarrápida para modelos compatibles. '
+              'Seleccioná el modelo activo a continuación.',
+          [
+            for (final p in _a.perfiles)
+              if (es(p, 'groq.com')) p
+          ]),
+    ];
+    final otros = <String, List<PerfilModelo>>{};
+    for (final p in _a.perfiles) {
+      if (es(p, 'openrouter.ai') || es(p, 'groq.com')) continue;
+      otros.putIfAbsent(p.baseUrl, () => []).add(p);
+    }
+    for (final e in otros.entries) {
+      final nombre = e.value.first.nombre;
+      lista.add(_Proveedor(
+          nombre.isEmpty || nombre == 'Proveedor'
+              ? (Uri.tryParse(e.key)?.host ?? e.key)
+              : nombre,
+          e.key,
+          Icons.api_rounded,
+          const Color(0xFF4C8DFF),
+          'Una clave de este proveedor permite usar múltiples modelos. '
+          'Seleccioná el modelo activo a continuación.',
+          e.value));
+    }
+    return lista;
   }
 
-  /// Crea un modelo nuevo reutilizando una clave guardada, sin
-  /// volver a tipearla: hereda proveedor y clave del modelo actual.
-  void _crearModeloConClave(ClaveApi c) {
-    // El proveedor sale de un modelo que ya usa esta clave (ej. la
-    // clave de OpenCode/Grok): sólo falta escribir el modelo nuevo.
-    var baseUrl = _sel?.baseUrl ?? 'https://openrouter.ai/api/v1';
-    for (final otro in _a.perfiles) {
-      if (otro.apiKeys.contains(c.valor)) {
-        baseUrl = otro.baseUrl;
-        break;
+  Future<void> _guardarClaveProveedor(_Proveedor prov) async {
+    final v = _ctrlClave(prov).text.trim();
+    if (v.isEmpty) {
+      setState(() => _estado = prov.clave.isEmpty
+          ? 'Pegá la clave de ${prov.nombre} y tocá Guardar'
+          : 'La clave de ${prov.nombre} ya está guardada (${_mask(prov.clave)})');
+      return;
+    }
+    if (prov.perfiles.isEmpty) {
+      _a.perfiles.add(PerfilModelo(
+          id: 'm${DateTime.now().millisecondsSinceEpoch}',
+          nombre: prov.nombre,
+          baseUrl: prov.baseUrl,
+          modelo: '',
+          apiKeys: [v]));
+    } else {
+      // Una clave para todos los modelos del proveedor; las claves
+      // anteriores quedan de reserva detrás de la nueva.
+      for (final p in prov.perfiles) {
+        p.apiKeys = [v, ...p.apiKeys.where((k) => k != v)];
+        p.activa = 0;
       }
     }
+    _a.agregarClave(v, nombre: prov.nombre);
+    await _a.guardar();
+    if (mounted) {
+      setState(() {
+        _ctrlClave(prov).clear();
+        _estado = 'Clave de ${prov.nombre} guardada (${_mask(v)})';
+      });
+    }
+  }
+
+  Future<void> _elegirModelo(PerfilModelo p) async {
+    _a.perfilActivoId = p.id;
+    await _a.guardar();
+    if (mounted) {
+      setState(() => _estado = p.modelo.isEmpty
+          ? 'Modelo activo sin nombre: completalo con el lápiz'
+          : 'Modelo activo: ${p.modelo}');
+    }
+  }
+
+  Future<String?> _pedirTexto(String titulo, String etiqueta,
+      {String inicial = '', String pista = ''}) async {
+    final c = TextEditingController(text: inicial);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(titulo),
+        content: TextField(
+            controller: c,
+            autofocus: true,
+            decoration: InputDecoration(labelText: etiqueta, hintText: pista)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Guardar')),
+        ],
+      ),
+    );
+    final v = c.text.trim();
+    c.dispose();
+    return ok == true ? v : null;
+  }
+
+  Future<void> _agregarModelo(_Proveedor prov) async {
+    final modelo = await _pedirTexto('Agregar modelo con esta key', 'Modelo',
+        pista: 'ej. llama-3.3-70b-versatile');
+    if (modelo == null || modelo.isEmpty || !mounted) return;
+    final p = PerfilModelo(
+        id: 'm${DateTime.now().millisecondsSinceEpoch}',
+        nombre: prov.nombre,
+        baseUrl: prov.baseUrl,
+        modelo: modelo,
+        apiKeys: prov.clave.isEmpty ? null : [prov.clave]);
+    _a.perfiles.add(p);
+    _a.perfilActivoId = p.id;
+    await _a.guardar();
+    if (mounted) {
+      setState(() => _estado = prov.clave.isEmpty
+          ? 'Modelo $modelo agregado a ${prov.nombre}: falta guardar su clave'
+          : 'Modelo $modelo agregado a ${prov.nombre} y activo');
+    }
+  }
+
+  Future<void> _editarModelo(PerfilModelo p) async {
+    final modelo =
+        await _pedirTexto('Editar modelo', 'Modelo', inicial: p.modelo);
+    if (modelo == null || !mounted) return;
+    p.modelo = modelo;
+    await _a.guardar();
+    if (mounted) setState(() => _estado = 'Modelo guardado: $modelo');
+  }
+
+  Future<void> _borrarModelo(PerfilModelo p) async {
+    if (_a.perfiles.length <= 1) return;
+    _a.perfiles.remove(p);
+    if (_a.perfilActivoId == p.id) _a.perfilActivoId = _a.perfiles.first.id;
+    await _a.guardar();
+    if (mounted) setState(() => _estado = 'Modelo eliminado');
+  }
+
+  Future<void> _agregarApi() async {
+    final nombreC = TextEditingController();
+    final baseC = TextEditingController();
+    final claveC = TextEditingController();
+    final modeloC = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Agregar API'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+              controller: nombreC,
+              autofocus: true,
+              decoration: const InputDecoration(
+                  labelText: 'Nombre del proveedor', hintText: 'ej. Ollama')),
+          TextField(
+              controller: baseC,
+              decoration: const InputDecoration(
+                  labelText: 'Base URL', hintText: 'https://…/v1')),
+          TextField(
+              controller: claveC,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Clave de API')),
+          TextField(
+              controller: modeloC,
+              decoration: const InputDecoration(labelText: 'Modelo')),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      final base = baseC.text.trim();
+      if (base.isEmpty) {
+        setState(() => _estado = 'Falta la base URL del proveedor');
+      } else {
+        final clave = claveC.text.trim();
+        final p = PerfilModelo(
+            id: 'm${DateTime.now().millisecondsSinceEpoch}',
+            nombre:
+                nombreC.text.trim().isEmpty ? 'Proveedor' : nombreC.text.trim(),
+            baseUrl: base,
+            modelo: modeloC.text.trim(),
+            apiKeys: clave.isEmpty ? null : [clave]);
+        _a.perfiles.add(p);
+        if (clave.isNotEmpty) _a.agregarClave(clave, nombre: p.nombre);
+        await _a.guardar();
+        if (mounted) {
+          setState(() => _estado = 'API ${p.nombre} agregada');
+        }
+      }
+    }
+    nombreC.dispose();
+    baseC.dispose();
+    claveC.dispose();
+    modeloC.dispose();
+  }
+
+  /// Claves guardadas que no usa ningún modelo (de la pantalla
+  /// anterior): no quedan varadas, se les puede añadir un modelo.
+  List<ClaveApi> get _clavesSinProveedor => [
+        for (final c in _a.clavesGuardadas)
+          if (_a.usosDeClave(c.valor) == 0) c
+      ];
+
+  void _crearModeloConClave(ClaveApi c) {
     final p = PerfilModelo(
       id: 'm${DateTime.now().millisecondsSinceEpoch}',
-      nombre: 'Nuevo modelo',
-      baseUrl: baseUrl,
+      nombre: c.nombre.isEmpty ? 'Proveedor' : c.nombre,
+      baseUrl: 'https://openrouter.ai/api/v1',
       modelo: '',
       apiKeys: [c.valor],
     );
     setState(() {
       _a.perfiles.add(p);
-      _cargarPerfil(p.id);
       _estado = 'Modelo añadido a la clave ${_mask(c.valor)}: '
-          'completá el nombre del modelo y Guardar modelos.';
+          'completá su nombre con el lápiz.';
     });
   }
 
@@ -160,7 +331,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
               controller: nombreC,
-              decoration: const InputDecoration(labelText: 'Nombre (opcional)')),
+              decoration:
+                  const InputDecoration(labelText: 'Nombre (opcional)')),
           TextField(
               controller: valorC,
               obscureText: true,
@@ -177,8 +349,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
       ),
     );
     if (ok == true && mounted) {
-      setState(() => _a.editarClave(c.id,
-          nombre: nombreC.text, valor: valorC.text));
+      setState(
+          () => _a.editarClave(c.id, nombre: nombreC.text, valor: valorC.text));
     }
     nombreC.dispose();
     valorC.dispose();
@@ -191,7 +363,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             title: Text(c.nombre.isEmpty ? _mask(c.valor) : c.nombre),
-            subtitle: Text('en ${_a.usosDeClave(c.valor)} modelo(s)'),
+            subtitle: const Text('sin proveedor asignado'),
           ),
           ListTile(
             leading: const Icon(Icons.add_circle_outline_rounded),
@@ -218,59 +390,13 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
               Navigator.pop(ctx);
               setState(() {
                 _a.borrarClave(c.id);
-                _estado = 'Clave borrada de todos los modelos';
+                _estado = 'Clave borrada';
               });
             },
           ),
         ]),
       ),
     );
-  }
-
-  void _eliminarModelo() {
-    final p = _sel;
-    if (p == null || _a.perfiles.length <= 1) return;
-    setState(() {
-      _a.perfiles.remove(p);
-      if (_a.perfilActivoId == p.id) {
-        _a.perfilActivoId = _a.perfiles.first.id;
-      }
-      _cargarPerfil(_a.perfiles.first.id);
-      _estado = 'Modelo eliminado (tocá Guardar modelos)';
-    });
-  }
-
-  void _agregarKey() {
-    final p = _sel;
-    final k = _nuevaKey.text.trim();
-    if (p == null || k.isEmpty) return;
-    if (p.apiKeys.contains(k)) {
-      setState(() => _estado = 'Esa clave ya está en este modelo');
-      return;
-    }
-    setState(() {
-      p.apiKeys.add(k);
-      if (p.apiKeys.length == 1) p.activa = 0;
-      _nuevaKey.clear();
-      _estado = 'Clave agregada a ${p.nombre} (tocá Guardar modelos)';
-    });
-  }
-
-  void _usarKey(int i) {
-    final p = _sel;
-    if (p == null) return;
-    setState(() => p.activa = i);
-  }
-
-  void _quitarKey(int i) {
-    final p = _sel;
-    if (p == null) return;
-    setState(() {
-      p.apiKeys.removeAt(i);
-      if (p.activa >= p.apiKeys.length) {
-        p.activa = p.apiKeys.isEmpty ? 0 : p.apiKeys.length - 1;
-      }
-    });
   }
 
   Future<void> _guardarHf() async {
@@ -291,26 +417,72 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
 
   Widget _seccionTema() {
     final s = Settings.instance;
+    Widget tarjeta(
+        String valor, String titulo, String detalle, IconData icono) {
+      final sel = s.tema == valor;
+      return Expanded(
+        child: InkWell(
+          onTap: () => s.setTema(valor),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                  color: sel
+                      ? const Color(0xFF4C8DFF)
+                      : Theme.of(context).dividerColor,
+                  width: sel ? 1.6 : 1),
+              color:
+                  sel ? const Color(0xFF4C8DFF).withValues(alpha: 0.12) : null,
+            ),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(icono, size: 22),
+                const SizedBox(width: 8),
+                Text(titulo,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16)),
+                const SizedBox(width: 6),
+                Icon(Icons.circle,
+                    size: 10,
+                    color: sel ? const Color(0xFF4C8DFF) : Colors.grey),
+              ]),
+              const SizedBox(height: 6),
+              Text(detalle, style: const TextStyle(fontSize: 12)),
+            ]),
+          ),
+        ),
+      );
+    }
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Apariencia', style: TextStyle(fontWeight: FontWeight.bold)),
-      const SizedBox(height: 6),
-      SegmentedButton<String>(
-        showSelectedIcon: false,
-        segments: const [
-          ButtonSegment(value: 'claro', label: Text('Claro')),
-          ButtonSegment(value: 'oscuro', label: Text('Oscuro')),
-          ButtonSegment(value: 'sistema', label: Text('Sistema')),
-        ],
-        selected: {s.tema},
-        onSelectionChanged: (v) => s.setTema(v.first),
-      ),
+      const Text('Tema',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
+      const SizedBox(height: 2),
+      const Text('Apariencia de la interfaz', style: TextStyle(fontSize: 13)),
+      const SizedBox(height: 10),
+      Row(children: [
+        tarjeta('oscuro', 'Oscuro', 'Tema oscuro (actual)',
+            Icons.dark_mode_outlined),
+        const SizedBox(width: 12),
+        tarjeta('claro', 'Claro', 'Tema claro', Icons.light_mode_outlined),
+      ]),
       const SizedBox(height: 8),
-      OutlinedButton.icon(
-        onPressed: () =>
-            Notificador.crear().mostrar('lmmlab', 'Notificación de prueba'),
-        icon: const Icon(Icons.notifications_active_rounded),
-        label: const Text('Probar notificación'),
-      ),
+      Wrap(spacing: 8, children: [
+        ChoiceChip(
+          label: const Text('Sistema'),
+          selected: s.tema == 'sistema',
+          onSelected: (_) => s.setTema('sistema'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () =>
+              Notificador.crear().mostrar('lmmlab', 'Notificación de prueba'),
+          icon: const Icon(Icons.notifications_active_rounded, size: 18),
+          label: const Text('Probar notificación'),
+        ),
+      ]),
     ]);
   }
 
@@ -470,287 +642,319 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     ]);
   }
 
+  // ---------------------------------------------------------- vista
+
+  static const _azul = Color(0xFF2563EB);
+
+  Widget _botonGuardar(VoidCallback onPressed) => FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+            backgroundColor: _azul, foregroundColor: Colors.white),
+        child: const Text('Guardar'),
+      );
+
+  Widget _encabezadoProveedor(_Proveedor prov) => Row(children: [
+        Icon(prov.icono, size: 30, color: prov.color),
+        const SizedBox(width: 10),
+        Text(prov.nombre,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+              color: prov.color.withValues(alpha: 0.75),
+              borderRadius: BorderRadius.circular(20)),
+          child: Text(prov.nombre,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600)),
+        ),
+      ]);
+
+  Widget _tarjetaProveedor(_Proveedor prov) {
+    final activoId = _a.perfilActivoId;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _encabezadoProveedor(prov),
+            const SizedBox(height: 4),
+            const Padding(
+              padding: EdgeInsets.only(left: 40),
+              child: Text('Clave de API:', style: TextStyle(fontSize: 13)),
+            ),
+            const SizedBox(height: 6),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _ctrlClave(prov),
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    hintText: prov.clave.isEmpty
+                        ? 'Clave de ${prov.nombre}'
+                        : _mask(prov.clave),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              _botonGuardar(() => _guardarClaveProveedor(prov)),
+            ]),
+            const SizedBox(height: 8),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.info_outline_rounded, size: 16),
+              const SizedBox(width: 6),
+              Expanded(
+                  child: Text(prov.info, style: const TextStyle(fontSize: 12))),
+            ]),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 8),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Modelos disponibles con esta clave:',
+                style: TextStyle(fontSize: 14)),
+            const SizedBox(height: 6),
+            if (prov.perfiles.isEmpty)
+              const Text('Sin modelos todavía.', style: TextStyle(fontSize: 12))
+            else
+              for (final perfil in prov.perfiles)
+                InkWell(
+                  onTap: () => _elegirModelo(perfil),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(children: [
+                      Icon(
+                          perfil.id == activoId
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_unchecked_rounded,
+                          size: 20,
+                          color: perfil.id == activoId ? _azul : null),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                            perfil.modelo.isEmpty
+                                ? 'Sin modelo definido'
+                                : perfil.modelo,
+                            style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w600)),
+                      ),
+                      IconButton(
+                        tooltip: 'Editar modelo',
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        onPressed: () => _editarModelo(perfil),
+                      ),
+                      if (_a.perfiles.length > 1)
+                        IconButton(
+                          tooltip: 'Eliminar modelo',
+                          icon: const Icon(Icons.delete_outline_rounded,
+                              size: 18),
+                          onPressed: () => _borrarModelo(perfil),
+                        ),
+                    ]),
+                  ),
+                ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => _agregarModelo(prov),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('Agregar modelo con esta key'),
+            ),
+          ]),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _tarjetaCuenta({
+    required String nombre,
+    required IconData icono,
+    required Color color,
+    required List<Widget> hijos,
+  }) =>
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _encabezadoProveedor(
+                _Proveedor(nombre, '', icono, color, '', const [])),
+            const SizedBox(height: 8),
+            ...hijos,
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
+    final sinProveedor = _clavesSinProveedor;
     return ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('Ajustes',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 4),
-      const Text(
-          'Modelo, HF, Kaggle y Colab van por separado, '
-          'cada uno con su guardado.',
-          style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 16),
-      Card(
-          child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Modelo (API)',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 16)),
-                    const SizedBox(height: 4),
-                    const Text(
-                        'Proveedor compatible con OpenAI (OpenRouter free, Groq, Ollama…).',
-                        style: TextStyle(fontSize: 12)),
-                    const SizedBox(height: 8),
-                    const Text('Modelo en uso / a editar:',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
-                    DropdownButton<String>(
-                      value: _sel?.id,
-                      isExpanded: true,
-                      items: [
-                        for (final e in _a.perfiles)
-                          DropdownMenuItem(
-                              value: e.id,
-                              child: Text(
-                                  e.modelo.isEmpty
-                                      ? e.nombre
-                                      : '${e.nombre} · ${e.modelo}',
-                                  overflow: TextOverflow.ellipsis)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _cargarPerfil(v));
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _nombre,
-                      decoration: const InputDecoration(
-                          labelText: 'Nombre del perfil',
-                          border: OutlineInputBorder(),
-                          isDense: true),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _base,
-                      decoration: const InputDecoration(
-                          labelText: 'Base URL',
-                          hintText: 'https://openrouter.ai/api/v1',
-                          border: OutlineInputBorder(),
-                          isDense: true),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _modelo,
-                      decoration: const InputDecoration(
-                          labelText: 'Modelo',
-                          hintText: 'meta-llama/llama-3.3-70b-instruct:free',
-                          border: OutlineInputBorder(),
-                          isDense: true),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text('Claves guardadas (tocá una):',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 4),
-                    if (_a.clavesGuardadas.isEmpty)
-                      const Text(
-                          'Sin claves guardadas. Agregá una abajo: '
-                          'después le añadís modelos a esa clave.',
-                          style: TextStyle(fontSize: 12))
-                    else
-                      for (final c in _a.clavesGuardadas)
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.key_rounded, size: 20),
-                          title: Text(
-                              c.nombre.isEmpty
-                                  ? _mask(c.valor)
-                                  : '${c.nombre} · ${_mask(c.valor)}',
-                              style:
-                                  const TextStyle(fontFamily: 'monospace')),
-                          subtitle: Text(
-                              'en ${_a.usosDeClave(c.valor)} modelo(s) — tocá: añadir modelo / editar / borrar'),
-                          trailing:
-                              const Icon(Icons.chevron_right_rounded, size: 20),
-                          onTap: () => _accionesClave(c),
-                        ),
-                    Row(children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _nuevaClavePool,
-                          obscureText: true,
-                          decoration: const InputDecoration(
-                              labelText: 'Clave para guardar (ej. OpenRouter)',
-                              border: OutlineInputBorder(),
-                              isDense: true),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonal(
-                          onPressed: _agregarClavePool,
-                          child: const Text('Guardar clave')),
-                    ]),
-                    const SizedBox(height: 8),
-                    const Divider(height: 16),
-                    const Text('Claves de este modelo:',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 4),
-                    if (_sel == null || _sel!.apiKeys.isEmpty)
-                      const Text('Sin claves. Agregá la primera abajo.',
-                          style: TextStyle(fontSize: 12))
-                    else
-                      for (var i = 0; i < _sel!.apiKeys.length; i++)
-                        ListTile(
-                          dense: true,
-                          leading: Icon(
-                              _sel!.activa == i
-                                  ? Icons.check_circle_rounded
-                                  : Icons.radio_button_unchecked_rounded,
-                              size: 20),
-                          title: Text(
-                              '••••${_sel!.apiKeys[i].length > 4 ? _sel!.apiKeys[i].substring(_sel!.apiKeys[i].length - 4) : _sel!.apiKeys[i]}',
-                              style: const TextStyle(fontFamily: 'monospace')),
-                          subtitle: Text(_sel!.activa == i
-                              ? 'en uso — tocá otra para rotar'
-                              : 'tocá para usar'),
-                          trailing: IconButton(
-                            tooltip: 'Quitar clave',
-                            icon: const Icon(Icons.delete_outline_rounded,
+      Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 780),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Ajustes',
+                style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            const Text(
+                'Configurá las claves de API y preferencias para los '
+                'servicios conectados',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            const Text(
+                'Tus claves se almacenan de forma segura y solo se usan '
+                'para ejecutar modelos en LLMLab.',
+                style: TextStyle(fontSize: 13)),
+            if (_estado.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(_estado, style: const TextStyle(fontSize: 12, color: _azul)),
+            ],
+            const SizedBox(height: 16),
+            for (final prov in _proveedores) ...[
+              _tarjetaProveedor(prov),
+              const SizedBox(height: 16),
+            ],
+            Center(
+              child: OutlinedButton.icon(
+                onPressed: _agregarApi,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Agregar API'),
+                style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 22, vertical: 14)),
+              ),
+            ),
+            if (sinProveedor.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Claves guardadas sin proveedor',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 16)),
+                        for (final c in sinProveedor)
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.key_rounded, size: 20),
+                            title: Text(
+                                c.nombre.isEmpty
+                                    ? _mask(c.valor)
+                                    : '${c.nombre} · ${_mask(c.valor)}',
+                                style:
+                                    const TextStyle(fontFamily: 'monospace')),
+                            trailing: const Icon(Icons.chevron_right_rounded,
                                 size: 20),
-                            onPressed: () => _quitarKey(i),
+                            onTap: () => _accionesClave(c),
                           ),
-                          onTap: () => _usarKey(i),
-                        ),
-                    Row(children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _nuevaKey,
-                          obscureText: true,
-                          decoration: const InputDecoration(
-                              labelText: 'Nueva clave API',
-                              border: OutlineInputBorder(),
-                              isDense: true),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonal(
-                          onPressed: _agregarKey, child: const Text('Agregar')),
-                    ]),
-                    const SizedBox(height: 8),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      FilledButton.icon(
-                        onPressed: _guardarModelo,
-                        icon: const Icon(Icons.save_rounded),
-                        label: const Text('Guardar modelos'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _nuevoModelo,
-                        icon: const Icon(Icons.add_rounded),
-                        label: const Text('Añadir modelo'),
-                      ),
-                      TextButton.icon(
-                        onPressed:
-                            _a.perfiles.length <= 1 ? null : _eliminarModelo,
-                        icon: const Icon(Icons.delete_outline_rounded),
-                        label: const Text('Eliminar este modelo'),
-                      ),
-                    ]),
-                  ]))),
-      const SizedBox(height: 16),
-      Card(
-          child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Hugging Face',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 16)),
-                    const SizedBox(height: 8),
-                    TextField(
+                      ]),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            _tarjetaCuenta(
+              nombre: 'Hugging Face',
+              icono: Icons.face_retouching_natural_rounded,
+              color: const Color(0xFFFF9D00),
+              hijos: [
+                const Text('Token:', style: TextStyle(fontSize: 13)),
+                const SizedBox(height: 6),
+                Row(children: [
+                  Expanded(
+                    child: TextField(
                       controller: _hfToken,
                       obscureText: true,
                       decoration: const InputDecoration(
-                          labelText: 'Token de Hugging Face',
+                          hintText: 'Token de Hugging Face',
                           border: OutlineInputBorder(),
                           isDense: true),
                     ),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: _guardarHf,
-                      icon: const Icon(Icons.save_rounded),
-                      label: const Text('Guardar HF'),
+                  ),
+                  const SizedBox(width: 10),
+                  _botonGuardar(_guardarHf),
+                ]),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _tarjetaCuenta(
+              nombre: 'Kaggle',
+              icono: Icons.emoji_events_outlined,
+              color: const Color(0xFF20BEFF),
+              hijos: [
+                const Text('Clave de API:', style: TextStyle(fontSize: 13)),
+                const SizedBox(height: 6),
+                const Text('Usuario:', style: TextStyle(fontSize: 13)),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: _kaggleUser,
+                  decoration: const InputDecoration(
+                      hintText: 'tu-usuario-kaggle',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                ),
+                const SizedBox(height: 8),
+                const Text('API key:', style: TextStyle(fontSize: 13)),
+                const SizedBox(height: 4),
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _kaggleKey,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                          hintText: '••••••••••••••••',
+                          border: OutlineInputBorder(),
+                          isDense: true),
                     ),
-                  ]))),
-      const SizedBox(height: 16),
-      Card(
-          child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Kaggle (cuenta aparte)',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 16)),
-                    const SizedBox(height: 4),
-                    const Text(
-                        'Sólo la cuenta de Kaggle: usuario y token. Nada de modelo/API acá.',
-                        style: TextStyle(fontSize: 12)),
-                    const SizedBox(height: 8),
-                    Row(children: [
+                  ),
+                  const SizedBox(width: 10),
+                  _botonGuardar(_guardarKaggle),
+                ]),
+                const SizedBox(height: 8),
+                const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline_rounded, size: 16),
+                      SizedBox(width: 6),
                       Expanded(
-                        child: TextField(
-                          controller: _kaggleUser,
-                          decoration: const InputDecoration(
-                              labelText: 'Kaggle usuario',
-                              border: OutlineInputBorder(),
-                              isDense: true),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _kaggleKey,
-                          obscureText: true,
-                          decoration: const InputDecoration(
-                              labelText: 'Kaggle key / KGAT',
-                              border: OutlineInputBorder(),
-                              isDense: true),
-                        ),
+                        child: Text(
+                            'La API key de Kaggle permite descargar datasets '
+                            'y competir en competiciones desde LLMLab.',
+                            style: TextStyle(fontSize: 12)),
                       ),
                     ]),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: _guardarKaggle,
-                      icon: const Icon(Icons.save_rounded),
-                      label: const Text('Guardar Kaggle'),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(_estado, style: const TextStyle(fontSize: 12)),
-                  ]))),
-      const SizedBox(height: 16),
-      Card(
-          child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Apariencia',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 16)),
-                    const SizedBox(height: 8),
-                    _seccionTema(),
-                  ]))),
-      const SizedBox(height: 16),
-      Card(
-          child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Colab (cuenta aparte)',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 16)),
-                    const SizedBox(height: 4),
-                    const Text(
-                        'La sesión de Google se inicia desde la pestaña Colab. '
-                        'Esto es el archivo SQL de esa cuenta.',
-                        style: TextStyle(fontSize: 12)),
-                    const SizedBox(height: 8),
-                    _seccionSql(),
-                  ]))),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _tarjetaCuenta(
+              nombre: 'Colab',
+              icono: Icons.cloud_outlined,
+              color: const Color(0xFFF9AB00),
+              hijos: [
+                const Text(
+                    'La sesión de Google se inicia desde la pestaña Colab. '
+                    'Esto es el archivo SQL de esa cuenta.',
+                    style: TextStyle(fontSize: 12)),
+                const SizedBox(height: 8),
+                _seccionSql(),
+              ],
+            ),
+            const SizedBox(height: 20),
+            _seccionTema(),
+          ]),
+        ),
+      ),
     ]);
   }
 }
