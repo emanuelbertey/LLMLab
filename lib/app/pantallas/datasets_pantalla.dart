@@ -201,7 +201,50 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
     final st = FiltroDataset.estadisticas(_filas);
     return ListView(padding: const EdgeInsets.all(16), children: [
       const Text('Datasets',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 12),
+      TextField(
+        enabled: !_ocupado,
+        decoration: const InputDecoration(
+          hintText: 'Buscar en Hugging Face… (owner/nombre)',
+          prefixIcon: Icon(Icons.search_rounded),
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(14))),
+          isDense: true,
+        ),
+        onSubmitted: (v) {
+          if (v.trim().isEmpty) return;
+          setState(() {
+            _fuente = 'Personalizado';
+            _rDataset.text = v.trim();
+          });
+        },
+      ),
+      const SizedBox(height: 12),
+      for (final e in _fuentes.entries)
+        if (e.key != 'Personalizado')
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: Text(e.key,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('${e.value.$1} · split ${_rSplit.text} · '
+                  'bloque ${_rBloque.text} · ${_rMb.text} MB'),
+              trailing: FilledButton(
+                onPressed: _ocupado
+                    ? null
+                    : () {
+                        setState(() {
+                          _fuente = e.key;
+                          _rDataset.text = e.value.$1;
+                          _rConfig.text = e.value.$2;
+                        });
+                        _traerRango();
+                      },
+                child: const Text('Descargar'),
+              ),
+            ),
+          ),
       const SizedBox(height: 8),
       Card(
         child: Padding(
@@ -209,6 +252,15 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
           child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text('Descargar filas: bloque ${_rBloque.text} · ${_rMb.text} MB por bloque',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                Slider(
+                  value: (double.tryParse(_rBloque.text) ?? 0).clamp(0, 20),
+                  min: 0, max: 20, divisions: 20,
+                  label: 'Bloque ${_rBloque.text}',
+                  onChanged: _ocupado ? null : (v) => setState(
+                      () => _rBloque.text = v.round().toString()),
+                ),
                 const Text('Bajar por rango',
                     style: TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 4),
