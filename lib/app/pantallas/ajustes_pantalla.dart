@@ -678,8 +678,48 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
   Widget _botonGuardar(VoidCallback onPressed) => FilledButton(
         onPressed: onPressed,
         style: FilledButton.styleFrom(
-            backgroundColor: _azul, foregroundColor: Colors.white),
-        child: const Text('Guardar'),
+            backgroundColor: _azul,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 15),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+        child: const Text('Guardar',
+            style: TextStyle(fontWeight: FontWeight.bold)),
+      );
+
+  /// Tarjeta como la guía: borde fino y esquinas de 12.
+  Widget _tarjeta(Widget hijo) => Card(
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: Theme.of(context).dividerColor)),
+        child: hijo,
+      );
+
+  /// Campo oscuro relleno como la guía (sin borde claro).
+  InputDecoration _campo(String pista) {
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
+    final borde = OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: BorderSide(
+            color: oscuro ? Colors.white12 : Theme.of(context).dividerColor));
+    return InputDecoration(
+      hintText: pista,
+      filled: oscuro,
+      fillColor: oscuro ? const Color(0xFF0B0D14) : null,
+      border: borde,
+      enabledBorder: borde,
+      focusedBorder: borde.copyWith(
+          borderSide: const BorderSide(color: _azul, width: 1.4)),
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    );
+  }
+
+  ButtonStyle get _bordeAzul => OutlinedButton.styleFrom(
+        foregroundColor: const Color(0xFF6EA8FF),
+        side: const BorderSide(color: Color(0xFF2F6BFF)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       );
 
   Widget _encabezadoProveedor(_Proveedor prov) => Row(children: [
@@ -692,7 +732,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
           decoration: BoxDecoration(
               color: prov.color.withValues(alpha: 0.75),
-              borderRadius: BorderRadius.circular(20)),
+              borderRadius: BorderRadius.circular(8)),
           child: Text(prov.nombre,
               style: const TextStyle(
                   color: Colors.white,
@@ -704,8 +744,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
   Widget _tarjetaProveedor(_Proveedor prov) {
     final activoId = _a.perfilActivoId;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Card(
-        child: Padding(
+      _tarjeta(
+        Padding(
           padding: const EdgeInsets.all(14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -721,13 +761,9 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
                 child: TextField(
                   controller: _ctrlClave(prov),
                   obscureText: true,
-                  decoration: InputDecoration(
-                    hintText: prov.clave.isEmpty
-                        ? 'Clave de ${prov.nombre}'
-                        : _mask(prov.clave),
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
+                  decoration: _campo(prov.clave.isEmpty
+                      ? 'Clave de ${prov.nombre}'
+                      : _mask(prov.clave)),
                 ),
               ),
               const SizedBox(width: 10),
@@ -744,8 +780,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
         ),
       ),
       const SizedBox(height: 8),
-      Card(
-        child: Padding(
+      _tarjeta(
+        Padding(
           padding: const EdgeInsets.all(14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -793,6 +829,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
                 ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
+              style: _bordeAzul,
               onPressed: () => _agregarModelo(prov),
               icon: const Icon(Icons.add_rounded, size: 18),
               label: const Text('Agregar modelo con esta key'),
@@ -809,8 +846,8 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
     required Color color,
     required List<Widget> hijos,
   }) =>
-      Card(
-        child: Padding(
+      _tarjeta(
+        Padding(
           padding: const EdgeInsets.all(14),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -858,15 +895,17 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
                 onPressed: _agregarApi,
                 icon: const Icon(Icons.add_rounded),
                 label: const Text('Agregar API'),
-                style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 22, vertical: 14)),
+                style: _bordeAzul.copyWith(
+                    padding: const WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 26, vertical: 16)),
+                    textStyle: const WidgetStatePropertyAll(
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
               ),
             ),
             if (sinProveedor.isNotEmpty) ...[
               const SizedBox(height: 16),
-              Card(
-                child: Padding(
+              _tarjeta(
+                Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -905,10 +944,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
                     child: TextField(
                       controller: _hfToken,
                       obscureText: true,
-                      decoration: const InputDecoration(
-                          hintText: 'Token de Hugging Face',
-                          border: OutlineInputBorder(),
-                          isDense: true),
+                      decoration: _campo('Token de Hugging Face'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -928,10 +964,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
                 const SizedBox(height: 4),
                 TextField(
                   controller: _kaggleUser,
-                  decoration: const InputDecoration(
-                      hintText: 'tu-usuario-kaggle',
-                      border: OutlineInputBorder(),
-                      isDense: true),
+                  decoration: _campo('tu-usuario-kaggle'),
                 ),
                 const SizedBox(height: 8),
                 const Text('API key:', style: TextStyle(fontSize: 13)),
@@ -941,10 +974,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
                     child: TextField(
                       controller: _kaggleKey,
                       obscureText: true,
-                      decoration: const InputDecoration(
-                          hintText: '••••••••••••••••',
-                          border: OutlineInputBorder(),
-                          isDense: true),
+                      decoration: _campo('••••••••••••••••'),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -975,10 +1005,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
                 const SizedBox(height: 4),
                 TextField(
                   controller: _colabId,
-                  decoration: const InputDecoration(
-                      hintText: 'tu-client-id.apps.googleusercontent.com',
-                      border: OutlineInputBorder(),
-                      isDense: true),
+                  decoration: _campo('tu-client-id.apps.googleusercontent.com'),
                 ),
                 const SizedBox(height: 8),
                 const Text('Secret / token de acceso:',
@@ -989,10 +1016,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
                     child: TextField(
                       controller: _colabSecret,
                       obscureText: true,
-                      decoration: const InputDecoration(
-                          hintText: '••••••••••••••••',
-                          border: OutlineInputBorder(),
-                          isDense: true),
+                      decoration: _campo('••••••••••••••••'),
                     ),
                   ),
                   const SizedBox(width: 10),
