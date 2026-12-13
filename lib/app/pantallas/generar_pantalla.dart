@@ -14,10 +14,12 @@ import '../../dataset/repositorio.dart';
 import '../../translate/proveedor.dart';
 import '../../translate/proveedor_openai.dart';
 import '../ajustes_api.dart';
+import '../widgets/barra_superior.dart';
 import '../widgets/comunes.dart';
 
 /// Generación sintética por pestañas:
-/// - **Crear**: tus listas, plantillas y prompt (sin modelo o con API).
+/// - **Crear**: tus listas y plantillas (sin modelo o con API). El
+///   pedido al modelo se deriva de instrucción+entrada de cada fila.
 /// - **Chat**: conversaciones por bloques role/content, guardadas como
 ///   `{"messages": [...]}`.
 /// - **Ejemplos**: presets especializados que cargan la pestaña Crear.
@@ -74,7 +76,6 @@ class GenerarPantallaState extends State<GenerarPantalla>
   final _instruccion = TextEditingController(text: instruccionDefecto);
   final _entrada = TextEditingController(text: entradaDefecto);
   final _salida = TextEditingController(text: salidaDefecto);
-  final _prompt = TextEditingController(text: promptDefecto);
   // Parseo JSON: un bloque de entrada (variables) y otro de flujo.
   final _entradaJson = TextEditingController(text: '''
 {
@@ -133,7 +134,7 @@ class GenerarPantallaState extends State<GenerarPantalla>
     final mm = ahora.minute.toString().padLeft(2, '0');
     _registroGeneracion.insert(
         0,
-        '$hh:$mm · $filas filas creadas · $modo'
+        '$hh:$mm · +$filas filas · total ${_generadas.length} · $modo'
         '${descartadas > 0 ? ' · $descartadas descartadas' : ''}');
   }
   // Reglas que debe cumplir la respuesta del modelo (una por línea).
@@ -154,6 +155,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
       ..addListener(() {
         if (mounted) setState(() {});
       });
+    for (final c in [_premisas, _personajes, _lugares, _instruccion, _entrada]) {
+      c.addListener(() {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   @override
@@ -171,7 +177,6 @@ class GenerarPantallaState extends State<GenerarPantalla>
     _instruccion.dispose();
     _entrada.dispose();
     _salida.dispose();
-    _prompt.dispose();
     _entradaJson.dispose();
     _flujoJson.dispose();
     for (final b in _bloques) {
@@ -194,7 +199,6 @@ class GenerarPantallaState extends State<GenerarPantalla>
       _instruccion.text = e.instruccion;
       _entrada.text = e.entrada;
       _salida.text = e.salida;
-      _prompt.text = e.prompt;
       _estado = 'Ejemplo cargado: ${e.nombre}. Editá lo que quieras en Crear.';
     });
     _tabs.animateTo(0);
@@ -202,7 +206,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
 
   /// Modo parseo JSON: variables de la entrada, cruzadas con las
   /// listas si las hay; cada fila sale de expandir el flujo.
-  /// Con modelo, el prompt se expande igual y su texto pisa el output.
+  /// Con modelo, el pedido se deriva de instruction/input del flujo
+  /// expandido y su texto pisa el output.
   Future<List<FilaDataset>> _filasDesdeFlujo(ProveedorOpenAI? proveedor,
       {bool usarApi = false}) async {
     final entrada = ParseoFlujo.parsearEntrada(_entradaJson.text);
@@ -232,8 +237,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
           pers.isEmpty ? null : pers[i % pers.length],
           lugs.isEmpty ? null : lugs[i % lugs.length],
         );
-        final prompt = ParseoFlujo.expandir(_prompt.text.trim(), vars);
-        final texto = await proveedor!.completar(prompt, temperatura: 0.8);
+        final base = ParseoFlujo.desdeFlujo(vars, flujo);
+        final texto = await proveedor!.completar(
+            pedidoAlModelo(
+                instruccion: base.instruccion, entrada: base.entrada),
+            temperatura: 0.8);
         out.add(ParseoFlujo.desdeFlujo(vars, flujo, salida: texto.trim()));
         if (mounted) setState(() => _estado = 'Generando ${i + 1}/$_cantidad…');
       }
@@ -301,10 +309,6 @@ class GenerarPantallaState extends State<GenerarPantalla>
       setState(() => _estado = 'La plantilla de instrucción está vacía');
       return;
     }
-    if (usarApi && !_parseoJson && _prompt.text.trim().isEmpty) {
-      setState(() => _estado = 'El prompt está vacío');
-      return;
-    }
     ProveedorOpenAI? proveedor;
     if (usarApi) {
       final cfg = AjustesApi.instancia.proveedor;
@@ -327,7 +331,6 @@ class GenerarPantallaState extends State<GenerarPantalla>
         : 'Crear · sin API, plantillas';
     setState(() {
       _corriendo = true;
-      _generadas = const [];
       _estado = 'Generando $_cantidad filas · $modo…';
     });
     try {
@@ -339,7 +342,6 @@ class GenerarPantallaState extends State<GenerarPantalla>
                   listaPremisas: premisas,
                   listaPersonajes: pers,
                   listaLugares: lugs,
-                  plantillaPrompt: _prompt.text.trim(),
                   plantillaInstruccion: _instruccion.text.trim(),
                   plantillaEntrada: _entrada.text.trim(),
                   progreso: (h, t) {
@@ -358,11 +360,11 @@ class GenerarPantallaState extends State<GenerarPantalla>
                 );
       if (mounted) {
         setState(() {
-          _generadas = filas;
+          _generadas = [..._generadas, ...filas];
           _ultimoModo = modo;
           _registrar(filas.length, modo);
-          _estado = 'Generadas ${filas.length} filas · $modo. '
-              'Están en Vista previa para guardar.';
+          _estado = 'Agregadas ${filas.length} filas · $modo · '
+              'total ${_generadas.length} en Vista previa.';
         });
         _tabs.animateTo(3);
       }
@@ -715,9 +717,9 @@ class GenerarPantallaState extends State<GenerarPantalla>
               'Chat · con ${AjustesApi.instancia.perfilParaUsar.nombre}/'
               '${cfg.modelo}';
           _registrar(validas, _ultimoModo, descartadas: invalidas);
-          _estado = 'Listo: $validas filas válidas · $_ultimoModo'
-              '${invalidas > 0 ? ' · $invalidas descartadas por reglas' : ''}. '
-              'Están en Vista previa para guardar.';
+          _estado = 'Agregadas $validas filas · $_ultimoModo · '
+              'total ${_generadas.length} en Vista previa'
+              '${invalidas > 0 ? ' · $invalidas descartadas por reglas' : ''}.';
         });
         _tabs.animateTo(3);
       }
@@ -1410,8 +1412,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
       _generadas = [..._generadas, ...out];
       _ultimoModo = 'Chat · sin API, plantillas';
       _registrar(out.length, _ultimoModo);
-      _estado = 'Generadas ${out.length} filas · $_ultimoModo. '
-          'Están en Vista previa para guardar.';
+      _estado = 'Agregadas ${out.length} filas · $_ultimoModo · '
+          'total ${_generadas.length} en Vista previa.';
     });
     _tabs.animateTo(3);
   }
@@ -1436,6 +1438,49 @@ class GenerarPantallaState extends State<GenerarPantalla>
           isDense: true,
         ),
       ),
+    );
+  }
+
+  /// Pedido exacto que se enviará al modelo en la primera fila,
+  /// derivado de instrucción+entrada ya expandidos: lo que ves es
+  /// lo que se manda, y la fila guarda esa misma instrucción.
+  Widget _vistaPedido() {
+    final cs = Theme.of(context).colorScheme;
+    String primera(TextEditingController c, List<String> defecto) {
+      final l = _lineas(c.text);
+      return l.isEmpty ? defecto.first : l.first;
+    }
+
+    String x(String tpl) => expandirPlantilla(tpl,
+        premisa: primera(_premisas, premisasEjemplo),
+        personaje: primera(_personajes, personajesEjemplo),
+        lugar: primera(_lugares, lugaresEjemplo));
+    final pedido = pedidoAlModelo(
+        instruccion: x(_instruccion.text), entrada: x(_entrada.text));
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+            _usarModelo
+                ? 'Pedido exacto que se enviará al modelo (primera fila)'
+                : 'Pedido exacto si prendés la API (primera fila)',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text(
+            'Sale de tu instrucción+entrada de arriba; cada fila rota '
+            'premisa/personaje/lugar. La salida responde a esto.',
+            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+        const SizedBox(height: 8),
+        SelectableText(pedido,
+            style: const TextStyle(fontSize: 12.5, fontFamily: 'monospace')),
+      ]),
     );
   }
 
@@ -1618,9 +1663,6 @@ class GenerarPantallaState extends State<GenerarPantalla>
             label: const Text('Generar desde flujo JSON'),
           ),
           const SizedBox(height: 8),
-          if (_usarModelo)
-            _campo('Prompt — tu pregunta al modelo', _prompt,
-                minLineas: 3, maxLineas: null, mono: true),
         ],
         if (!_parseoJson) ...[
           const Divider(height: 24),
@@ -1642,11 +1684,8 @@ class GenerarPantallaState extends State<GenerarPantalla>
           const SizedBox(height: 8),
           _campo('Instrucción (instruction)', _instruccion, maxLineas: 3),
           _campo('Entrada (input)', _entrada, maxLineas: 3),
-          if (_usarModelo)
-            _campo('Prompt — tu pregunta al modelo', _prompt,
-                minLineas: 3, maxLineas: null)
-          else
-            _campo('Salida (output)', _salida, maxLineas: 4),
+          if (!_usarModelo) _campo('Salida (output)', _salida, maxLineas: 4),
+          _vistaPedido(),
         ],
         const SizedBox(height: 8),
         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -2040,119 +2079,51 @@ class GenerarPantallaState extends State<GenerarPantalla>
   /// Barra superior de Generar (solo esta sección): LLMLab, pestañas
   /// Crear/Chat/Ejemplos/Vista previa y Exportar/Guardar/Generar ahora.
   Widget encabezado(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final bloqueado = _guardandoChat || _enviando || _corriendo;
     final compacto = MediaQuery.sizeOf(context).width < 1120;
-    Widget pill(int i) {
-      final sel = _tabs.index == i;
-      return Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => _tabs.animateTo(i),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color:
-                  sel ? cs.surfaceContainerLowest : cs.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(10),
-              border: Border(
-                  bottom: BorderSide(
-                      color: sel ? const Color(0xFF2F6BFF) : Colors.transparent,
-                      width: 3)),
-            ),
-            child: Text(_nombres[i],
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: sel ? cs.onSurface : cs.onSurfaceVariant)),
+    return BarraSuperiorSeccion(
+      seccion: 'Generar',
+      pestanas: [
+        for (var i = 0; i < _nombres.length; i++)
+          (_nombres[i], _tabs.index == i, () => _tabs.animateTo(i)),
+      ],
+      acciones: [
+        if (compacto)
+          IconButton.outlined(
+            tooltip: 'Exportar',
+            onPressed: bloqueado ? null : _descargarChatJson,
+            icon: const Icon(Icons.download_rounded, size: 17),
+          )
+        else
+          OutlinedButton.icon(
+            onPressed: bloqueado ? null : _descargarChatJson,
+            icon: const Icon(Icons.download_rounded, size: 17),
+            label: const Text('Exportar'),
           ),
-        ),
-      );
-    }
-
-    // Una fila en la barra a lo largo de toda la ventana, altura
-    // fija 76: marca a la izquierda, pestanas corridas a la derecha,
-    // acciones a la derecha con aire. Sin solapar a 1280 ni 1000px.
-    final fila = Row(children: [
-      ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Image.asset('assets/icon.png',
-            width: 44, height: 44, fit: BoxFit.contain),
-      ),
-      const SizedBox(width: 10),
-      const Text('LLMLab',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-      if (!compacto) ...[
-        const SizedBox(width: 14),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: [
-              Color(0xFF2B5CFF),
-              Color(0xFF7C5CFC),
-            ]),
-            borderRadius: BorderRadius.circular(20),
+        const SizedBox(width: 8),
+        if (compacto)
+          IconButton.outlined(
+            tooltip: 'Guardar',
+            onPressed: bloqueado ? null : _guardarChat,
+            icon: const Icon(Icons.save_rounded, size: 17),
+          )
+        else
+          OutlinedButton.icon(
+            onPressed: bloqueado ? null : _guardarChat,
+            icon: const Icon(Icons.save_rounded, size: 17),
+            label: const Text('Guardar'),
           ),
-          child: const Text('Generar',
-              style:
-                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        const SizedBox(width: 10),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF2F6BFF),
+              foregroundColor: Colors.white),
+          onPressed: bloqueado ? null : _generarSegunPestana,
+          icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+          label: Text(
+              (_enviando || _corriendo) ? 'Generando…' : 'Generar ahora'),
         ),
       ],
-      Expanded(
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var i = 0; i < _nombres.length; i++) pill(i),
-          ],
-        ),
-      ),
-      const SizedBox(width: 28),
-      if (compacto)
-        IconButton.outlined(
-          tooltip: 'Exportar',
-          onPressed: bloqueado ? null : _descargarChatJson,
-          icon: const Icon(Icons.download_rounded, size: 17),
-        )
-      else
-        OutlinedButton.icon(
-          onPressed: bloqueado ? null : _descargarChatJson,
-          icon: const Icon(Icons.download_rounded, size: 17),
-          label: const Text('Exportar'),
-        ),
-      const SizedBox(width: 8),
-      if (compacto)
-        IconButton.outlined(
-          tooltip: 'Guardar',
-          onPressed: bloqueado ? null : _guardarChat,
-          icon: const Icon(Icons.save_rounded, size: 17),
-        )
-      else
-        OutlinedButton.icon(
-          onPressed: bloqueado ? null : _guardarChat,
-          icon: const Icon(Icons.save_rounded, size: 17),
-          label: const Text('Guardar'),
-        ),
-      const SizedBox(width: 10),
-      FilledButton.icon(
-        style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF2F6BFF),
-            foregroundColor: Colors.white),
-        onPressed: bloqueado ? null : _generarSegunPestana,
-        icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-        label: Text(
-            (_enviando || _corriendo) ? 'Generando…' : 'Generar ahora'),
-      ),
-    ]);
-    return Container(
-      height: 76,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: fila,
     );
   }
 

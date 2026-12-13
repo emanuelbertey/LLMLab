@@ -9,6 +9,7 @@ import '../../kaggle/kaggle_api.dart' as kd;
 
 import '../../kaggle/kaggle_service.dart';
 import '../ajustes_api.dart';
+import '../widgets/barra_superior.dart';
 import '../widgets/comunes.dart';
 
 /// Primer ejemplo de Kaggle del tipo pedido (script o cuaderno).
@@ -42,78 +43,15 @@ class KagglePantallaState extends State<KagglePantalla>
 
   static const _nombres = ['Resumen', 'Kernel', 'Archivos'];
 
-  /// Barra superior a lo largo: icono + LLMLab + badge Kaggle a la
-  /// izquierda, pestanas de la seccion a la derecha. Altura fija 76.
-  Widget encabezado(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    Widget pill(int i) {
-      final sel = _tabs.index == i;
-      return Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => _tabs.animateTo(i),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color:
-                  sel ? cs.surfaceContainerLowest : cs.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(10),
-              border: Border(
-                  bottom: BorderSide(
-                      color: sel ? const Color(0xFF2F6BFF) : Colors.transparent,
-                      width: 3)),
-            ),
-            child: Text(_nombres[i],
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: sel ? cs.onSurface : cs.onSurfaceVariant)),
-          ),
-        ),
+  /// Barra superior común: pestañas centradas como en todas.
+  Widget encabezado(BuildContext context) => BarraSuperiorSeccion(
+        seccion: 'Kaggle',
+        pestanas: [
+          for (var i = 0; i < _nombres.length; i++)
+            (_nombres[i], _tabs.index == i, () => _tabs.animateTo(i)),
+        ],
       );
-    }
 
-    return Container(
-      height: 76,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: Row(children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.asset('assets/icon.png',
-              width: 44, height: 44, fit: BoxFit.contain),
-        ),
-        const SizedBox(width: 10),
-        const Text('LLMLab',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-        const SizedBox(width: 14),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: [
-              Color(0xFF2B5CFF),
-              Color(0xFF7C5CFC),
-            ]),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const Text('Kaggle',
-              style:
-                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        ),
-        Expanded(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [for (var i = 0; i < _nombres.length; i++) pill(i)],
-          ),
-        ),
-      ]),
-    );
-  }
   String _cuotaTexto = '';
   CuotaKaggle? _cuotaDatos;
   final _titulo = TextEditingController(text: 'llm-lab-dataset');
