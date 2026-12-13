@@ -150,17 +150,7 @@ class _ShellState extends State<Shell> {
                         borderRadius: BorderRadius.circular(26),
                       ),
                       child: Row(children: [
-                        if (_secciones[i].titulo == 'Datasets')
-            DatasetsPantalla(key: _datasetsKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Traducir')
-            TraducirPantalla(key: _traducirKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Validar')
-            ValidarPantalla(key: _validarKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Ajustes')
-            AjustesPantalla(key: _ajustesKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Colab')
-            ColabPantalla(key: _colabKey, encabezadoExterno: escritorio)
-          else if (_secciones[i].titulo == 'Kaggle')
+                        if (_secciones[i].titulo == 'Kaggle')
                           SizedBox(
                             width: 26,
                             height: 26,

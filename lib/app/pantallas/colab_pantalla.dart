@@ -118,7 +118,7 @@ class ColabPantallaState extends State<ColabPantalla> {
         ],
         Expanded(
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               pill('Runtime', sel: true, onTap: () {}),
               pill('Colab Python',

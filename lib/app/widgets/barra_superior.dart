@@ -78,7 +78,7 @@ class BarraSuperiorSeccion extends StatelessWidget {
         ),
         Expanded(
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [for (final p in pestanas) pill(p)],
           ),
         ),

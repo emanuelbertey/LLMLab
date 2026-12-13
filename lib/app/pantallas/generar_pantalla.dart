@@ -2083,27 +2083,26 @@ class GenerarPantallaState extends State<GenerarPantalla>
       const SizedBox(width: 10),
       const Text('LLMLab',
           style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+      if (!compacto) ...[
+        const SizedBox(width: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [
+              Color(0xFF2B5CFF),
+              Color(0xFF7C5CFC),
+            ]),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: const Text('Generar',
+              style:
+                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        ),
+      ],
       Expanded(
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (!compacto) ...[
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [
-                    Color(0xFF2B5CFF),
-                    Color(0xFF7C5CFC),
-                  ]),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text('Generar',
-                    style: TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.bold)),
-              ),
-              const SizedBox(width: 14),
-            ],
             for (var i = 0; i < _nombres.length; i++) pill(i),
           ],
         ),

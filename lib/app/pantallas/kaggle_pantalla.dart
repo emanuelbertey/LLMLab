@@ -107,7 +107,7 @@ class KagglePantallaState extends State<KagglePantalla>
         ),
         Expanded(
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [for (var i = 0; i < _nombres.length; i++) pill(i)],
           ),
         ),
