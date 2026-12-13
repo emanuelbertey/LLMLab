@@ -54,10 +54,10 @@ class _Seccion {
 }
 
 final _secciones = <_Seccion>[
-  const _Seccion('Datasets', Icons.science_outlined, DatasetsPantalla()),
+  const _Seccion('Datasets', Icons.storage_outlined, DatasetsPantalla()),
   const _Seccion('Traducir', Icons.language_outlined, TraducirPantalla()),
   const _Seccion('Generar', Icons.auto_awesome_outlined, GenerarPantalla()),
-  const _Seccion('Validar', Icons.checklist_outlined, ValidarPantalla()),
+  const _Seccion('Validar', Icons.check_circle_outline, ValidarPantalla()),
   const _Seccion('Colab', Icons.extension_outlined, ColabPantalla()),
   const _Seccion('Kaggle', Icons.science_rounded, KagglePantalla()),
   const _Seccion('Ajustes', Icons.settings_outlined, AjustesPantalla()),
@@ -75,7 +75,8 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) {
-    final escritorio = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+    final escritorio =
+        Platform.isWindows || Platform.isLinux || Platform.isMacOS;
     final cuerpo = IndexedStack(
       index: _indice,
       children: [for (final s in _secciones) s.pantalla],
@@ -85,67 +86,59 @@ class _ShellState extends State<Shell> {
       return Scaffold(
         body: Row(children: [
           Container(
-            width: 96,
-            margin: const EdgeInsets.fromLTRB(8, 8, 0, 8),
+            width: 216,
+            margin: const EdgeInsets.fromLTRB(12, 12, 0, 12),
             decoration: BoxDecoration(
               color: cs.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(24),
               border: Border.all(color: cs.outlineVariant),
             ),
             child: Column(children: [
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: Image.asset('assets/icon.png',
-                    width: 52, height: 52, fit: BoxFit.contain),
-              ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 24),
+              Icon(Icons.science_outlined,
+                  size: 36, color: cs.onSurfaceVariant),
+              const SizedBox(height: 24),
               for (var i = 0; i < _secciones.length; i++)
                 Padding(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(26),
                     onTap: () => setState(() => _indice = i),
                     child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      height: 54,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
                       decoration: BoxDecoration(
-                        gradient: i == _indice
-                            ? const LinearGradient(colors: [
-                                Color(0xFF2B5CFF),
-                                Color(0xFF1B3FA0)
-                              ])
-                            : null,
-                        borderRadius: BorderRadius.circular(14),
+                        color: i == _indice ? const Color(0xFF2F6BFF) : null,
+                        borderRadius: BorderRadius.circular(26),
                       ),
-                      child: Column(children: [
+                      child: Row(children: [
                         if (_secciones[i].titulo == 'Kaggle')
                           SizedBox(
-                            width: 26, height: 26,
+                            width: 26,
+                            height: 26,
                             child: Center(
                               child: Text('K',
                                   style: TextStyle(
                                       fontSize: 22,
                                       color: i == _indice
                                           ? Colors.white
-                                          : cs.onSurfaceVariant,
+                                          : cs.onSurface,
                                       fontWeight: FontWeight.bold)),
                             ),
                           )
                         else
                           Icon(_secciones[i].icono,
                               size: 26,
-                              color: i == _indice
-                                  ? Colors.white
-                                  : cs.onSurfaceVariant),
-                        const SizedBox(height: 4),
+                              color:
+                                  i == _indice ? Colors.white : cs.onSurface),
+                        const SizedBox(width: 16),
                         Text(_secciones[i].titulo,
                             style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 16,
                                 color: i == _indice
                                     ? Colors.white
-                                    : cs.onSurfaceVariant)),
+                                    : cs.onSurface)),
                       ]),
                     ),
                   ),
