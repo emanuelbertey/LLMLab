@@ -1433,38 +1433,126 @@ class GenerarPantallaState extends State<GenerarPantalla>
   }
 
   Widget _tabEjemplos() {
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      const Text(
-          'Presets especializados: tocá uno y se carga en Crear, '
-          'listo para editar a tu gusto.',
-          style: TextStyle(fontSize: 12)),
-      const SizedBox(height: 12),
-      for (final e in ejemplosGeneracion)
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(e.nombre,
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Text(e.descripcion, style: const TextStyle(fontSize: 12)),
-                  const SizedBox(height: 4),
-                  Text('Ej.: ${e.premisas.take(2).join(' · ')}',
-                      style: const TextStyle(fontSize: 11),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis),
-                  const SizedBox(height: 8),
-                  FilledButton.tonalIcon(
-                    onPressed: _corriendo ? null : () => _usarEjemplo(e),
-                    icon: const Icon(Icons.lightbulb_outline_rounded),
-                    label: const Text('Usar este ejemplo'),
-                  ),
-                ]),
-          ),
+    final cs = Theme.of(context).colorScheme;
+    // Mismo lenguaje visual que Generar/Chat (referencia_uno): panel
+    // redondeado con borde, título grande y tarjetas oscuras. No hay
+    // guía propia de Ejemplos; los conteos son los reales de cada preset.
+    (IconData, Color) aspecto(String id) => switch (id) {
+          'cuentos' => (Icons.menu_book_rounded, const Color(0xFF7C5CFC)),
+          'fabulas' => (Icons.pets_rounded, const Color(0xFF2E9E5B)),
+          'noticias' => (Icons.newspaper_rounded, const Color(0xFF14919B)),
+          _ => (Icons.quiz_rounded, const Color(0xFFB7791F)),
+        };
+    Widget tarjeta(EjemploGeneracion e) {
+      final (icono, color) = aspecto(e.id);
+      Widget conteo(String texto) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(texto, style: const TextStyle(fontSize: 11)),
+          );
+      return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icono, color: Colors.white, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(e.nombre,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+            ]),
+            const SizedBox(height: 8),
+            Text(e.descripcion, style: const TextStyle(fontSize: 12.5)),
+            const SizedBox(height: 10),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              conteo('${e.premisas.length} premisas'),
+              conteo('${e.personajes.length} personajes'),
+              conteo('${e.lugares.length} lugares'),
+            ]),
+            const SizedBox(height: 10),
+            Text('Ej.: ${e.premisas.take(2).join(' · ')}',
+                style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2F6BFF),
+                    foregroundColor: Colors.white),
+                onPressed: _corriendo ? null : () => _usarEjemplo(e),
+                icon: const Icon(Icons.lightbulb_outline_rounded, size: 18),
+                label: const Text('Usar este ejemplo'),
+              ),
+            ),
+          ]),
         ),
-    ]);
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: LayoutBuilder(builder: (context, c) {
+        final dosColumnas = c.maxWidth >= 760;
+        final tarjetas = [for (final e in ejemplosGeneracion) tarjeta(e)];
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          Row(children: [
+            const Flexible(
+              child: Text('Ejemplos para empezar',
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+            ),
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Cada preset carga premisas, personajes, lugares, '
+                  'plantillas y prompt en la pestaña Crear.',
+              child: Icon(Icons.info_outline_rounded,
+                  size: 18, color: cs.onSurfaceVariant),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          const Text(
+              'Presets especializados: tocá uno y se carga en Crear, '
+              'listo para editar a tu gusto.',
+              style: TextStyle(fontSize: 13)),
+          const SizedBox(height: 14),
+          if (dosColumnas)
+            for (var i = 0; i < tarjetas.length; i += 2) ...[
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: tarjetas[i]),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: i + 1 < tarjetas.length
+                        ? tarjetas[i + 1]
+                        : const SizedBox()),
+              ]),
+              const SizedBox(height: 12),
+            ]
+          else
+            for (final t in tarjetas) ...[t, const SizedBox(height: 12)],
+        ]);
+      }),
+    );
   }
 
   /// Quita la fila [i] de lo generado (antes de guardar).
