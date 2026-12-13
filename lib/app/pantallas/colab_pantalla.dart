@@ -14,18 +14,161 @@ import '../widgets/colab_ping_log.dart';
 /// Sin sesión no inventa GPU/RAM: estado vacío honesto. El detalle de
 /// pings vive tras el botón Log; acá solo el contador acumulado.
 class ColabPantalla extends StatefulWidget {
-  const ColabPantalla({super.key});
+  /// En escritorio las ventanas de Colab (Runtime, Colab Python,
+  /// Tareas/Pockets, Log, Nuevo runtime) van en la barra superior
+  /// a lo largo (ver [ColabPantallaState.encabezado]).
+  final bool encabezadoExterno;
+  const ColabPantalla({super.key, this.encabezadoExterno = false});
 
   @override
-  State<ColabPantalla> createState() => _ColabPantallaState();
+  State<ColabPantalla> createState() => ColabPantallaState();
 }
 
-class _ColabPantallaState extends State<ColabPantalla> {
+class ColabPantallaState extends State<ColabPantalla> {
   bool _operando = false;
+
+  /// Avisa a la shell para redibujar el encabezado externo.
+  final cambios = ValueNotifier<int>(0);
+
+  void _avisar() => cambios.value++;
+
+  /// Barra superior a lo largo: icono + LLMLab + badge Colab a la
+  /// izquierda; ventanas de la seccion a la derecha. Altura fija 76.
+  Widget encabezado(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final svc = ColabService();
+    final sesion = svc.sesionPrincipal;
+    Widget pill(String nombre, {bool sel = false, VoidCallback? onTap}) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color:
+                  sel ? cs.surfaceContainerLowest : cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+              border: Border(
+                  bottom: BorderSide(
+                      color: sel ? const Color(0xFF2F6BFF) : Colors.transparent,
+                      width: 3)),
+            ),
+            child: Text(nombre,
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: onTap == null && !sel
+                        ? cs.onSurfaceVariant.withValues(alpha: 0.45)
+                        : sel
+                            ? cs.onSurface
+                            : cs.onSurfaceVariant)),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      height: 76,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Row(children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.asset('assets/icon.png',
+              width: 44, height: 44, fit: BoxFit.contain),
+        ),
+        const SizedBox(width: 10),
+        const Text('LLMLab',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        const SizedBox(width: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [
+              Color(0xFF2B5CFF),
+              Color(0xFF7C5CFC),
+            ]),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: const Text('Colab',
+              style:
+                  TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        ),
+        if (svc.demo) ...[
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.amberAccent.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Colors.amberAccent),
+            ),
+            child: const Text('demo (--dev)',
+                style: TextStyle(
+                    color: Colors.amberAccent,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12)),
+          ),
+        ],
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              pill('Runtime', sel: true, onTap: () {}),
+              pill('Colab Python',
+                  onTap: sesion == null
+                      ? null
+                      : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ColabCellsScreen(
+                                serverUrl: sesion.proxyUrl,
+                                proxyToken: sesion.proxyToken,
+                              ),
+                            ),
+                          )),
+              pill('Tareas / Pockets',
+                  onTap: sesion == null
+                      ? null
+                      : () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ColabTasksScreen(
+                                serverUrl: sesion.proxyUrl,
+                                proxyToken: sesion.proxyToken,
+                              ),
+                            ),
+                          )),
+              pill('Log', onTap: () => showColabPingLog(context)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        IconButton(
+          tooltip: 'Actualizar estado',
+          onPressed: svc.cargando ? null : svc.refrescarEstado,
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF2456C8),
+              foregroundColor: Colors.white),
+          onPressed: () => showColabDialog(context),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Nuevo runtime'),
+        ),
+      ]),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
+    ColabService().addListener(_avisar);
     // Al entrar, consultar el estado real (tokens + sesiones). Si ya
     // hay ping/sesión del diálogo, se refleja sin tocar nada.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -213,7 +356,7 @@ class _ColabPantallaState extends State<ColabPantalla> {
                       style:
                           TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
                 ),
-                if (svc.demo)
+                if (svc.demo && !widget.encabezadoExterno)
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 6),
@@ -228,19 +371,21 @@ class _ColabPantallaState extends State<ColabPantalla> {
                             fontWeight: FontWeight.bold,
                             fontSize: 12)),
                   ),
-                IconButton(
-                  tooltip: 'Actualizar estado',
-                  onPressed: svc.cargando ? null : svc.refrescarEstado,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2456C8),
-                      foregroundColor: Colors.white),
-                  onPressed: () => showColabDialog(context),
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Nuevo runtime'),
-                ),
+                if (!widget.encabezadoExterno) ...[
+                  IconButton(
+                    tooltip: 'Actualizar estado',
+                    onPressed: svc.cargando ? null : svc.refrescarEstado,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2456C8),
+                        foregroundColor: Colors.white),
+                    onPressed: () => showColabDialog(context),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Nuevo runtime'),
+                  ),
+                ],
               ]),
               const SizedBox(height: 4),
               Text(svc.demo
@@ -311,7 +456,7 @@ class _ColabPantallaState extends State<ColabPantalla> {
                               'Google y crear un runtime (CPU, GPU o TPU).',
                       style: TextStyle(color: cs.onSurfaceVariant)),
                 ],
-                if (sesion != null) ...[
+                if (sesion != null && !widget.encabezadoExterno) ...[
                   const SizedBox(height: 12),
                   Wrap(spacing: 10, runSpacing: 10, children: [
                     FilledButton.icon(
@@ -366,12 +511,14 @@ class _ColabPantallaState extends State<ColabPantalla> {
                       'Pings: ${svc.pingsTotales}'
                       '${svc.ultimoPingHora != null ? ' · último ${svc.ultimoPingHora} ok' : ''}',
                       style: const TextStyle(fontWeight: FontWeight.w600)),
-                  const SizedBox(width: 12),
-                  OutlinedButton.icon(
-                    onPressed: () => showColabPingLog(context),
-                    icon: const Icon(Icons.receipt_long_rounded, size: 18),
-                    label: const Text('Log'),
-                  ),
+                  if (!widget.encabezadoExterno) ...[
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      onPressed: () => showColabPingLog(context),
+                      icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                      label: const Text('Log'),
+                    ),
+                  ],
                 ]),
                 if (svc.espejoError.isNotEmpty && !enPing) ...[
                   const SizedBox(height: 8),

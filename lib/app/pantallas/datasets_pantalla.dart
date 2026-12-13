@@ -11,16 +11,45 @@ import '../../dataset/modelo.dart';
 import '../../dataset/rangos_hf.dart';
 import '../../dataset/repositorio.dart';
 import '../ajustes_api.dart';
+import '../widgets/barra_superior.dart';
 import '../widgets/comunes.dart';
 
 class DatasetsPantalla extends StatefulWidget {
-  const DatasetsPantalla({super.key});
+  /// En escritorio las pestanas/acciones de la ventana van en la
+  /// barra superior a lo largo (ver [DatasetsPantallaState.encabezado]).
+  final bool encabezadoExterno;
+  const DatasetsPantalla({super.key, this.encabezadoExterno = false});
 
   @override
-  State<DatasetsPantalla> createState() => _DatasetsPantallaState();
+  State<DatasetsPantalla> createState() => DatasetsPantallaState();
 }
 
-class _DatasetsPantallaState extends State<DatasetsPantalla> {
+class DatasetsPantallaState extends State<DatasetsPantalla> {
+  final cambios = ValueNotifier<int>(0);
+  final _scroll = ScrollController();
+  int _pestana = 0;
+
+  void _irA(int i, double offset) {
+    setState(() => _pestana = i);
+    cambios.value++;
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+          offset.clamp(0, _scroll.position.maxScrollExtent),
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOut);
+    }
+  }
+
+  Widget encabezado(BuildContext context) => BarraSuperiorSeccion(
+        seccion: 'Datasets',
+        pestanas: [
+          ('Catálogo', _pestana == 0, () => _irA(0, 0)),
+          ('Descargar filas', _pestana == 1, () => _irA(1, 320)),
+          ('Bajar por rango', _pestana == 2, () => _irA(2, 900)),
+          ('Abrir archivo', false, _ocupado ? null : _abrir),
+        ],
+      );
+
   String? _ruta;
   List<FilaDataset> _filas = const [];
   String _estado = 'Abrí un JSONL/TXT o descargá filas por rango';
@@ -319,7 +348,7 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
   @override
   Widget build(BuildContext context) {
     final st = FiltroDataset.estadisticas(_filas);
-    return ListView(padding: const EdgeInsets.all(16), children: [
+    return ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
       const Text('Datasets',
           style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold)),
       const SizedBox(height: 12),

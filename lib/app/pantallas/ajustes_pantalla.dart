@@ -9,12 +9,14 @@ import '../../core/notificaciones/notificador.dart';
 import '../../services/app_db.dart';
 import '../../services/settings.dart';
 import '../ajustes_api.dart';
+import '../widgets/barra_superior.dart';
 
 class AjustesPantalla extends StatefulWidget {
-  const AjustesPantalla({super.key});
+  final bool encabezadoExterno;
+  const AjustesPantalla({super.key, this.encabezadoExterno = false});
 
   @override
-  State<AjustesPantalla> createState() => _AjustesPantallaState();
+  State<AjustesPantalla> createState() => AjustesPantallaState();
 }
 
 /// Un proveedor de API con su tarjeta propia: una clave, varios
@@ -37,7 +39,31 @@ class _Proveedor {
   }
 }
 
-class _AjustesPantallaState extends State<AjustesPantalla> {
+class AjustesPantallaState extends State<AjustesPantalla> {
+  final cambios = ValueNotifier<int>(0);
+  final _scroll = ScrollController();
+  int _pestana = 0;
+
+  void _irA(int i, double offset) {
+    setState(() => _pestana = i);
+    cambios.value++;
+    if (_scroll.hasClients) {
+      _scroll.animateTo(offset.clamp(0, _scroll.position.maxScrollExtent),
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOut);
+    }
+  }
+
+  Widget encabezado(BuildContext context) => BarraSuperiorSeccion(
+        seccion: 'Ajustes',
+        pestanas: [
+          ('Proveedores', _pestana == 0, () => _irA(0, 0)),
+          ('Kaggle', _pestana == 1, () => _irA(1, 1150)),
+          ('Colab', _pestana == 2, () => _irA(2, 1550)),
+          ('Tema', _pestana == 3, () => _irA(3, 1950)),
+        ],
+      );
+
   final _clavesProveedor = <String, TextEditingController>{};
   final _hfToken = TextEditingController();
   final _kaggleUser = TextEditingController();
@@ -908,7 +934,7 @@ class _AjustesPantallaState extends State<AjustesPantalla> {
   @override
   Widget build(BuildContext context) {
     final sinProveedor = _clavesSinProveedor;
-    return ListView(padding: const EdgeInsets.all(16), children: [
+    return ListView(controller: _scroll, padding: const EdgeInsets.all(16), children: [
       Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(

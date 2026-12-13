@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../dataset/modelo.dart';
 import '../../dataset/repositorio.dart';
 import '../../validate/validador.dart';
+import '../widgets/barra_superior.dart';
 import '../widgets/comunes.dart';
 
 /// Validar según guia_validar: título grande, tarjetas de resumen,
@@ -14,13 +15,51 @@ import '../widgets/comunes.dart';
 /// regla "Sin lenguaje ofensivo" se mide por lista de términos
 /// (ver ValidadorDataset).
 class ValidarPantalla extends StatefulWidget {
-  const ValidarPantalla({super.key});
+  /// En escritorio las pestanas/acciones de la ventana van en la
+  /// barra superior a lo largo (ver [ValidarPantallaState.encabezado]).
+  final bool encabezadoExterno;
+  const ValidarPantalla({super.key, this.encabezadoExterno = false});
 
   @override
-  State<ValidarPantalla> createState() => _ValidarPantallaState();
+  State<ValidarPantalla> createState() => ValidarPantallaState();
 }
 
-class _ValidarPantallaState extends State<ValidarPantalla> {
+class ValidarPantallaState extends State<ValidarPantalla> {
+  final cambios = ValueNotifier<int>(0);
+  final _scroll = ScrollController();
+  int _pestana = 0;
+
+  void _irA(int i, double offset) {
+    setState(() => _pestana = i);
+    cambios.value++;
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+          offset.clamp(0, _scroll.position.maxScrollExtent),
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOut);
+    }
+  }
+
+  Widget encabezado(BuildContext context) => BarraSuperiorSeccion(
+        seccion: 'Validar',
+        pestanas: [
+          ('Validar', _pestana == 0, () => _irA(0, 0)),
+          ('Chequeos', _pestana == 1, () => _irA(1, 420)),
+          ('Estadísticas', _pestana == 2, () => _irA(2, 950)),
+        ],
+        acciones: [
+          const SizedBox(width: 12),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2456C8),
+                foregroundColor: Colors.white),
+            onPressed: _validar,
+            icon: const Icon(Icons.fact_check_rounded),
+            label: const Text('Elegir JSONL y validar'),
+          ),
+        ],
+      );
+
   static const _verde = Color(0xFF3FA46A);
   static const _rojo = Color(0xFFE05252);
   static const _idiomas = {
@@ -89,6 +128,7 @@ class _ValidarPantallaState extends State<ValidarPantalla> {
     final r = _resumen;
     final cs = Theme.of(context).colorScheme;
     return ListView(
+        controller: _scroll,
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
         children: [
           const Text('Validar',

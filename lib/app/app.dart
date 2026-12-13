@@ -74,7 +74,22 @@ class _ShellState extends State<Shell> {
   int _indice = 0;
   final _generarKey = GlobalKey<GenerarPantallaState>();
   final _kaggleKey = GlobalKey<KagglePantallaState>();
+  final _colabKey = GlobalKey<ColabPantallaState>();
+  final _datasetsKey = GlobalKey<DatasetsPantallaState>();
+  final _traducirKey = GlobalKey<TraducirPantallaState>();
+  final _validarKey = GlobalKey<ValidarPantallaState>();
+  final _ajustesKey = GlobalKey<AjustesPantallaState>();
   final _cuerpoKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    // La barra superior lee el estado de la pantalla (pestanas); en
+    // el primer frame todavia no monto: redibujar una vez montada.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +100,17 @@ class _ShellState extends State<Shell> {
       index: _indice,
       children: [
         for (var i = 0; i < _secciones.length; i++)
-          if (_secciones[i].titulo == 'Kaggle')
+          if (_secciones[i].titulo == 'Datasets')
+            DatasetsPantalla(key: _datasetsKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Traducir')
+            TraducirPantalla(key: _traducirKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Validar')
+            ValidarPantalla(key: _validarKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Ajustes')
+            AjustesPantalla(key: _ajustesKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Colab')
+            ColabPantalla(key: _colabKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Kaggle')
             KagglePantalla(key: _kaggleKey, encabezadoExterno: escritorio)
           else if (_secciones[i].titulo == 'Generar')
             GenerarPantalla(
@@ -125,7 +150,17 @@ class _ShellState extends State<Shell> {
                         borderRadius: BorderRadius.circular(26),
                       ),
                       child: Row(children: [
-                        if (_secciones[i].titulo == 'Kaggle')
+                        if (_secciones[i].titulo == 'Datasets')
+            DatasetsPantalla(key: _datasetsKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Traducir')
+            TraducirPantalla(key: _traducirKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Validar')
+            ValidarPantalla(key: _validarKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Ajustes')
+            AjustesPantalla(key: _ajustesKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Colab')
+            ColabPantalla(key: _colabKey, encabezadoExterno: escritorio)
+          else if (_secciones[i].titulo == 'Kaggle')
                           SizedBox(
                             width: 26,
                             height: 26,
@@ -142,15 +177,16 @@ class _ShellState extends State<Shell> {
                         else
                           Icon(_secciones[i].icono,
                               size: 26,
-                              color:
-                                  i == _indice ? Colors.white : cs.onSurface),
+                              color: i == _indice
+                                  ? Colors.white
+                                  : cs.onSurface),
                         const SizedBox(width: 16),
                         Text(_secciones[i].titulo,
                             style: TextStyle(
                                 fontSize: 16,
                                 color: i == _indice
                                     ? Colors.white
-                                    : cs.onSurface)),
+                                    : Colors.white)),
                       ]),
                     ),
                   ),
@@ -162,6 +198,33 @@ class _ShellState extends State<Shell> {
       // desplaza nada. Solo Generar suma sus pestañas centradas y
       // acciones en esa misma barra.
       Widget barraSuperior() {
+        // Todas las secciones: su barra superior a lo largo con sus
+        // pestanas/acciones de ventana a la derecha. Ninguna vacia.
+        final titulo = _secciones[_indice].titulo;
+        final externa = switch (titulo) {
+          'Datasets' => (_datasetsKey.currentState?.cambios,
+              _datasetsKey.currentState?.encabezado),
+          'Traducir' => (_traducirKey.currentState?.cambios,
+              _traducirKey.currentState?.encabezado),
+          'Validar' => (_validarKey.currentState?.cambios,
+              _validarKey.currentState?.encabezado),
+          'Ajustes' => (_ajustesKey.currentState?.cambios,
+              _ajustesKey.currentState?.encabezado),
+          _ => null,
+        };
+        if (externa != null && externa.$1 != null) {
+          return ListenableBuilder(
+            listenable: externa.$1!,
+            builder: (context, _) => externa.$2!(context),
+          );
+        }
+        if (titulo == 'Colab') {
+          return ListenableBuilder(
+            listenable: _colabKey.currentState!.cambios,
+            builder: (context, _) =>
+                _colabKey.currentState!.encabezado(context),
+          );
+        }
         if (_secciones[_indice].titulo == 'Kaggle') {
           return ListenableBuilder(
             listenable: _kaggleKey.currentState!.cambios,

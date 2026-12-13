@@ -9,6 +9,7 @@ import '../../dataset/repositorio.dart';
 import '../../translate/proveedor_openai.dart';
 import '../../translate/traductor_dataset.dart';
 import '../ajustes_api.dart';
+import '../widgets/barra_superior.dart';
 import '../widgets/comunes.dart';
 
 /// Traducir según guia_traducir: título grande, selector Desde/A con
@@ -18,13 +19,40 @@ import '../widgets/comunes.dart';
 /// La pausa es real: el traductor espera entre filas sin perder el
 /// checkpoint.
 class TraducirPantalla extends StatefulWidget {
-  const TraducirPantalla({super.key});
+  /// En escritorio las pestanas/acciones de la ventana van en la
+  /// barra superior a lo largo (ver [TraducirPantallaState.encabezado]).
+  final bool encabezadoExterno;
+  const TraducirPantalla({super.key, this.encabezadoExterno = false});
 
   @override
-  State<TraducirPantalla> createState() => _TraducirPantallaState();
+  State<TraducirPantalla> createState() => TraducirPantallaState();
 }
 
-class _TraducirPantallaState extends State<TraducirPantalla> {
+class TraducirPantallaState extends State<TraducirPantalla> {
+  final cambios = ValueNotifier<int>(0);
+  final _scroll = ScrollController();
+  int _pestana = 0;
+
+  void _irA(int i, double offset) {
+    setState(() => _pestana = i);
+    cambios.value++;
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+          offset.clamp(0, _scroll.position.maxScrollExtent),
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOut);
+    }
+  }
+
+  Widget encabezado(BuildContext context) => BarraSuperiorSeccion(
+        seccion: 'Traducir',
+        pestanas: [
+          ('Traducción simple', _pestana == 0, () => _irA(0, 0)),
+          ('Dataset JSONL', _pestana == 1, () => _irA(1, 620)),
+          ('Validación', _pestana == 2, () => _irA(2, 1050)),
+        ],
+      );
+
   static const _azul = Color(0xFF2B5CFF);
   static const _idiomas = {
     'en': 'Inglés',
@@ -425,6 +453,7 @@ class _TraducirPantallaState extends State<TraducirPantalla> {
     final porcentaje = p == null ? 0 : (p.fraccion * 100).round();
     final hechas = p?.hechas ?? 0;
     return ListView(
+        controller: _scroll,
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
         children: [
           const Text('Traducir dataset',
