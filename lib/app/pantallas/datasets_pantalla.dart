@@ -44,6 +44,49 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
   final _rHasta = TextEditingController(text: '1000');
   RangeValues _rango = const RangeValues(0, 1000);
   static const _rangoMax = 5000.0;
+  // Filas/tamaño reales por tarjeta (datasets-server /size, guía).
+  final _tamanos = <String, TamanoDataset?>{};
+  bool _tamanosCargando = false;
+  int _tamanosGen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarTamanos();
+  }
+
+  Future<void> _cargarTamanos() async {
+    final gen = ++_tamanosGen;
+    final split = _rSplit.text.trim().isEmpty ? 'train' : _rSplit.text.trim();
+    setState(() => _tamanosCargando = true);
+    final svc = ServicioRangosHf();
+    try {
+      await Future.wait([
+        for (final e in _fuentes.entries)
+          if (e.key != 'Personalizado')
+            svc
+                .traerTamano(
+                    dataset: e.value.$1,
+                    config: e.value.$2,
+                    split: split,
+                    token: AjustesApi.instancia.hfToken)
+                .then((t) {
+              if (mounted && gen == _tamanosGen) {
+                setState(() => _tamanos[e.key] = t);
+              }
+            }).catchError((_) {
+              if (mounted && gen == _tamanosGen) {
+                setState(() => _tamanos[e.key] = null);
+              }
+            }),
+      ]);
+    } finally {
+      svc.cerrar();
+      if (mounted && gen == _tamanosGen) {
+        setState(() => _tamanosCargando = false);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -352,7 +395,11 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
                       ? null
                       : (v) {
                           if (v != null) {
-                            setState(() => _rSplit.text = v);
+                            setState(() {
+                              _rSplit.text = v;
+                              _tamanos.clear();
+                            });
+                            _cargarTamanos();
                           }
                         },
                 ),
@@ -392,15 +439,32 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
         ),
       ),
       const SizedBox(height: 4),
-      for (final e in _fuentes.entries)
+      for (final (i, e) in _fuentes.entries.indexed)
         if (e.key != 'Personalizado')
           Card(
             child: ListTile(
-              leading: const Icon(Icons.description_outlined),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              leading: Icon(
+                const [
+                  Icons.description_outlined,
+                  Icons.menu_book_outlined,
+                  Icons.chat_bubble_outline_rounded,
+                ][i.clamp(0, 2)],
+                size: 36,
+                color: const [
+                  Color(0xFF4C8DFF),
+                  Color(0xFF9B6BFF),
+                  Color(0xFF2EC4A6),
+                ][i.clamp(0, 2)],
+              ),
               title: Text(e.key,
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
+                  style: const TextStyle(
+                      fontSize: 19, fontWeight: FontWeight.bold)),
               subtitle: Text(
-                  '${e.value.$1} · idioma: Español · split ${_rSplit.text}'),
+                  'filas: ${_tamanos[e.key] == null ? '—' : TamanoDataset.formatearFilas(_tamanos[e.key]!.filas)}'
+                  ' · tamaño: ${_tamanos[e.key] == null ? '—' : TamanoDataset.formatearBytes(_tamanos[e.key]!.bytes)}'
+                  ' · idioma: Español\n${e.value.$1} · split ${_rSplit.text}'),
               trailing: FilledButton(
                 style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF2F6BFF),
@@ -419,6 +483,14 @@ class _DatasetsPantallaState extends State<DatasetsPantalla> {
               ),
             ),
           ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
+        child: Text(
+          '${_fuentes.length - 1} resultados encontrados · '
+          '${_tamanosCargando ? 'consultando filas/tamaño en datasets-server…' : _tamanos.values.any((t) => t != null) ? 'filas/tamaño reales de datasets-server (split ${_rSplit.text})' : 'no se pudo consultar filas/tamaño en datasets-server'}',
+          style: const TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+      ),
       const SizedBox(height: 8),
       ExpansionTile(
         title: const Text('Opciones: bloque por MB y dataset personalizado'),

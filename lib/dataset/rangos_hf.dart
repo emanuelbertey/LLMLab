@@ -19,6 +19,70 @@ class ResultadoRango {
   });
 }
 
+/// Filas y tamaño reales de un dataset/config/split (datasets-server
+/// `/size`), para las tarjetas de la guía sin inventar conteos.
+class TamanoDataset {
+  final int filas;
+  final int bytes;
+  const TamanoDataset({required this.filas, required this.bytes});
+
+  /// Elige la entrada del split pedido; si no está, la del config y
+  /// si no, la del dataset entero. Null si la respuesta no trae filas.
+  static TamanoDataset? desdeJson(Map<String, Object?> m,
+      {String? config, String split = 'train'}) {
+    final size = m['size'];
+    if (size is! Map) return null;
+    TamanoDataset? de(Object? e) {
+      if (e is! Map) return null;
+      final filas = e['num_rows'];
+      final bytes =
+          e['num_bytes_parquet_files'] ?? e['num_bytes_original_files'];
+      if (filas is! num || bytes is! num) return null;
+      return TamanoDataset(filas: filas.toInt(), bytes: bytes.toInt());
+    }
+
+    final splits = size['splits'];
+    if (splits is List) {
+      for (final e in splits) {
+        if (e is Map &&
+            e['split'] == split &&
+            (config == null ||
+                config.trim().isEmpty ||
+                e['config'] == config.trim())) {
+          final t = de(e);
+          if (t != null) return t;
+        }
+      }
+    }
+    return de(size['config']) ??
+        de(size['dataset']) ??
+        (size['configs'] is List && (size['configs'] as List).isNotEmpty
+            ? de((size['configs'] as List).first)
+            : null);
+  }
+
+  /// 1841155 -> "1.841.155" (separador de miles es).
+  static String formatearFilas(int n) {
+    final s = '$n';
+    final b = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) b.write('.');
+      b.write(s[i]);
+    }
+    return b.toString();
+  }
+
+  /// Bytes -> "3,5 GB" / "98,2 MB" / "512 KB".
+  static String formatearBytes(int bytes) {
+    String v(double x, String u) =>
+        '${x.toStringAsFixed(x >= 100 ? 0 : 1).replaceAll('.', ',')} $u';
+    if (bytes >= 1000000000) return v(bytes / 1000000000, 'GB');
+    if (bytes >= 1000000) return v(bytes / 1000000, 'MB');
+    if (bytes >= 1000) return v(bytes / 1000, 'KB');
+    return '$bytes B';
+  }
+}
+
 /// Trae un bloque por rango de bytes desde Hugging Face: el bloque N
 /// es la ventana absoluta `[N*MB, (N+1)*MB)` del stream del dataset,
 /// contada sobre el texto formateado de cada fila. No baja el dataset
@@ -103,6 +167,32 @@ class ServicioRangosHf {
       for (final item in rows)
         ((item as Map)['row'] as Map).cast<String, Object?>(),
     ];
+  }
+
+  /// Filas/tamaño reales del split vía `/size`. Null si el servidor
+  /// todavía no los tiene (pending/failed) — la UI muestra "—".
+  Future<TamanoDataset?> traerTamano({
+    required String dataset,
+    String? config,
+    String split = 'train',
+    String? token,
+  }) async {
+    final params = <String, String>{'dataset': dataset.trim()};
+    if (config != null && config.trim().isNotEmpty) {
+      params['config'] = config.trim();
+    }
+    final uri = Uri.https('datasets-server.huggingface.co', '/size', params);
+    final r = await _client.get(uri, headers: {
+      if (token != null && token.trim().isNotEmpty)
+        'Authorization': 'Bearer ${token.trim()}',
+    }).timeout(const Duration(seconds: 30));
+    if (r.statusCode != 200) {
+      throw StateError('datasets-server /size HTTP ${r.statusCode}');
+    }
+    return TamanoDataset.desdeJson(
+        (jsonDecode(r.body) as Map).cast<String, Object?>(),
+        config: config,
+        split: split);
   }
 
   /// Trae las filas `[desde, hasta)` del split, paginando de a 100

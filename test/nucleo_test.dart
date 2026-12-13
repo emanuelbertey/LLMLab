@@ -165,6 +165,38 @@ void main() {
         throwsArgumentError);
   });
 
+  test('tamaño HF: elige split y formatea filas/bytes', () async {
+    final svc = ServicioRangosHf(client: MockClient((req) async {
+      expect(req.url.path, '/size');
+      return http.Response(
+          jsonEncode({
+            'size': {
+              'splits': [
+                {
+                  'config': 'default',
+                  'split': 'train',
+                  'num_rows': 1841155,
+                  'num_bytes_parquet_files': 3493595869,
+                },
+                {
+                  'config': 'default',
+                  'split': 'test',
+                  'num_rows': 6224733,
+                  'num_bytes_parquet_files': 546041925,
+                },
+              ],
+            },
+          }),
+          200);
+    }));
+    final t = await svc.traerTamano(dataset: 'x/y', split: 'test');
+    expect(t!.filas, 6224733);
+    expect(TamanoDataset.formatearFilas(1841155), '1.841.155');
+    expect(TamanoDataset.formatearBytes(3493595869), '3,5 GB');
+    expect(TamanoDataset.formatearBytes(98200000), '98,2 MB');
+    expect(TamanoDataset.desdeJson({'size': {}}), isNull);
+  });
+
   test('la pass de sesión vive en memoria y se puede olvidar', () {
     ClaveSesion.poner('  secreta  ');
     expect(ClaveSesion.clave, 'secreta');
