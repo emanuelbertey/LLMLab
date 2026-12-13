@@ -423,13 +423,39 @@ class ColabPantallaState extends State<ColabPantalla> {
                 const SizedBox(height: 12),
                 Row(children: [
                   const Text('Estado: '),
-                  Chip(
-                    label: Text(conectado
-                        ? 'Conectado'
-                        : svc.autenticado
-                            ? 'Autenticado'
-                            : 'Desconectado'),
-                    visualDensity: VisualDensity.compact,
+                  // Pill como guia_colab: verde sólido «Conectado y
+                  // listo» con sesión; ámbar/gris honesto sin ella.
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: conectado
+                          ? const Color(0xFF1E7A4C)
+                          : svc.autenticado
+                              ? Colors.amberAccent.withValues(alpha: 0.18)
+                              : cs.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(999),
+                      border: conectado
+                          ? null
+                          : Border.all(
+                              color: svc.autenticado
+                                  ? Colors.amberAccent
+                                  : cs.outlineVariant),
+                    ),
+                    child: Text(
+                      conectado
+                          ? 'Conectado y listo'
+                          : svc.autenticado
+                              ? 'Autenticado'
+                              : 'Desconectado',
+                      style: TextStyle(
+                          color: conectado
+                              ? Colors.white
+                              : svc.autenticado
+                                  ? Colors.amberAccent
+                                  : cs.onSurfaceVariant,
+                          fontWeight: FontWeight.bold),
+                    ),
                   ),
                   const SizedBox(width: 16),
                   // Solo el contador acumulado; el detalle va al Log.
