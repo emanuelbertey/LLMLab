@@ -54,10 +54,10 @@ class _Seccion {
 }
 
 final _secciones = <_Seccion>[
-  const _Seccion('Datasets', Icons.storage_outlined, DatasetsPantalla()),
+  const _Seccion('Datasets', Icons.science_outlined, DatasetsPantalla()),
   const _Seccion('Traducir', Icons.language_outlined, TraducirPantalla()),
   const _Seccion('Generar', Icons.auto_awesome_outlined, GenerarPantalla()),
-  const _Seccion('Validar', Icons.check_circle_outline, ValidarPantalla()),
+  const _Seccion('Validar', Icons.checklist_outlined, ValidarPantalla()),
   const _Seccion('Colab', Icons.extension_outlined, ColabPantalla()),
   const _Seccion('Kaggle', Icons.science_rounded, KagglePantalla()),
   const _Seccion('Ajustes', Icons.settings_outlined, AjustesPantalla()),
@@ -103,8 +103,8 @@ class _ShellState extends State<Shell> {
             ),
             child: Column(children: [
               const SizedBox(height: 24),
-              Icon(Icons.science_outlined,
-                  size: 36, color: cs.onSurfaceVariant),
+              Image.asset('assets/icon.png',
+                  width: 52, height: 52, fit: BoxFit.contain),
               const SizedBox(height: 24),
               for (var i = 0; i < _secciones.length; i++)
                 Padding(
